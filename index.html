@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Job deadlines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16213A; --muted:#5B6478; --line:#DCE1EA;
+  --primary:#1D3A8A; --primary-ink:#FFFFFF;
+  --red:#C62F2F; --red-bg:#FBE6E6;
+  --amber:#9A6212; --amber-bg:#FDF1DA;
+  --green:#23745A; --green-bg:#E3F3EC;
+  --grey:#6B7385; --grey-bg:#ECEEF2;
+  --govt:#1D3A8A; --govt-bg:#E4EAF8;
+  --pvt:#6B3FA0; --pvt-bg:#EFE7F8;
+  --shadow:0 1px 2px rgba(22,33,58,.06), 0 8px 24px rgba(22,33,58,.06);
+  color-scheme:light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F1522; --surface:#172033; --ink:#E8ECF4; --muted:#9AA4B8; --line:#2A3550;
+    --primary:#8FA8F0; --primary-ink:#0F1522;
+    --red:#F07575; --red-bg:#3A1C20;
+    --amber:#F2C063; --amber-bg:#3A2E14;
+    --green:#6FD3AC; --green-bg:#15302A;
+    --grey:#9AA4B8; --grey-bg:#222B3F;
+    --govt:#9DB4F5; --govt-bg:#1E2A4A;
+    --pvt:#C3A2EE; --pvt-bg:#2C2140;
+    --shadow:0 1px 2px rgba(0,0,0,.3);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F1522; --surface:#172033; --ink:#E8ECF4; --muted:#9AA4B8; --line:#2A3550;
+  --primary:#8FA8F0; --primary-ink:#0F1522;
+  --red:#F07575; --red-bg:#3A1C20;
+  --amber:#F2C063; --amber-bg:#3A2E14;
+  --green:#6FD3AC; --green-bg:#15302A;
+  --grey:#9AA4B8; --grey-bg:#222B3F;
+  --govt:#9DB4F5; --govt-bg:#1E2A4A;
+  --pvt:#C3A2EE; --pvt-bg:#2C2140;
+  --shadow:0 1px 2px rgba(0,0,0,.3);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.5}
+.wrap{max-width:960px;margin:0 auto;padding:28px 20px 64px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+a{color:var(--primary)}
+
+/* Header */
+header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+.today{color:var(--muted);margin:4px 0 0}
+.save-note{font-size:.85rem;color:var(--muted);margin-top:2px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:600;min-height:40px}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
+.btn.ghost{background:transparent;border-color:transparent;padding:6px 10px;min-height:34px;color:var(--muted)}
+.btn.ghost:hover{color:var(--ink);background:var(--grey-bg)}
+.btn.danger{color:var(--red)}
+
+/* Closing soon band */
+.soon{margin-bottom:28px}
+.soon h2,.list-head h2,.tools h2{font-size:1.25rem;margin:0 0 12px;font-weight:700}
+.soon-row{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity}
+.leaf-big{flex:0 0 172px;scroll-snap-align:start;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;border:1px solid var(--line);text-align:left;cursor:pointer;padding:0}
+.leaf-big .band{padding:6px 12px;font-weight:600;font-size:.85rem}
+.leaf-big .num{font-size:3rem;font-weight:700;line-height:1;padding:12px 12px 0;font-variant-numeric:tabular-nums}
+.leaf-big .unit{padding:0 12px;color:var(--muted);font-size:.9rem}
+.leaf-big .what{padding:8px 12px 12px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.u-red .band{background:var(--red);color:#fff}
+.u-amber .band{background:var(--amber-bg);color:var(--amber)}
+.u-green .band{background:var(--green-bg);color:var(--green)}
+.u-grey .band{background:var(--grey-bg);color:var(--grey)}
+.soon-empty{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:16px;color:var(--muted)}
+
+/* Filters */
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.list-head h2{margin:0}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;background:var(--grey-bg);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.filters select,.filters input{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px;min-height:40px}
+.filters input{flex:1 1 180px;min-width:0}
+
+/* Job rows */
+.jobs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.job{display:grid;grid-template-columns:64px 1fr auto;gap:14px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.leaf{width:64px;border-radius:10px;overflow:hidden;border:1px solid var(--line);text-align:center;background:var(--surface)}
+.leaf .m{font-size:.75rem;font-weight:600;padding:2px 0}
+.leaf .d{font-size:1.6rem;font-weight:700;line-height:1.2;padding:2px 0 4px;font-variant-numeric:tabular-nums}
+.leaf.none .d{font-size:1rem;color:var(--muted);padding:10px 0}
+.u-red.leaf .m{background:var(--red);color:#fff}
+.u-amber.leaf .m{background:var(--amber-bg);color:var(--amber)}
+.u-green.leaf .m{background:var(--green-bg);color:var(--green)}
+.u-grey.leaf .m{background:var(--grey-bg);color:var(--grey)}
+.job h3{margin:0;font-size:1.05rem;line-height:1.3}
+.org{color:var(--muted);margin:2px 0 6px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.chip{font-size:.78rem;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--grey-bg);color:var(--grey)}
+.chip.govt{background:var(--govt-bg);color:var(--govt)}
+.chip.private{background:var(--pvt-bg);color:var(--pvt)}
+.dates{display:flex;gap:16px;flex-wrap:wrap;font-size:.9rem;color:var(--muted)}
+.dates b{color:var(--ink);font-weight:600}
+.notes{font-size:.9rem;color:var(--muted);margin:6px 0 0;white-space:pre-wrap}
+.side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:150px}
+.left{font-weight:700;font-size:.95rem}
+.left.red{color:var(--red)} .left.amber{color:var(--amber)} .left.green{color:var(--green)} .left.grey{color:var(--grey)}
+.side select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:4px 8px;max-width:170px}
+.actions{display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+.actions a{font-size:.9rem;padding:6px 10px;text-decoration:none;border-radius:8px;font-weight:600;color:var(--muted)}
+.actions a:hover{background:var(--grey-bg);color:var(--ink)}
+.empty{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:28px;text-align:center;color:var(--muted)}
+.empty strong{display:block;color:var(--ink);font-size:1.1rem;margin-bottom:4px}
+
+/* Tools */
+.tools{margin-top:36px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.tools h2{grid-column:1/-1;margin-bottom:0}
+.tool{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.tool h3{margin:0 0 4px;font-size:1rem}
+.tool p{margin:0 0 12px;color:var(--muted);font-size:.92rem}
+.tool .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tool textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);font-size:.85rem;margin-bottom:8px;resize:vertical}
+.tool select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px;min-height:40px}
+.file-label{display:inline-flex;align-items:center}
+.file-label input{position:absolute;width:1px;height:1px;opacity:0}
+
+/* Dialog */
+.overlay{position:fixed;inset:0;background:rgba(10,15,28,.5);display:none;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto;z-index:20}
+.overlay.open{display:flex}
+.dialog{background:var(--surface);border-radius:16px;max-width:560px;width:100%;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.3);margin-top:env(safe-area-inset-top,0px)}
+.dialog h2{margin:0 0 14px;font-size:1.3rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field.full{grid-column:1/-1}
+.field label{font-weight:600;font-size:.9rem}
+.field .hint{font-size:.8rem;color:var(--muted)}
+.field input,.field select,.field textarea{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:40px;width:100%}
+.field textarea{min-height:72px;resize:vertical}
+.dialog-foot{display:flex;justify-content:space-between;gap:8px;margin-top:18px;flex-wrap:wrap}
+.dialog-foot .right{display:flex;gap:8px}
+.err{color:var(--red);font-size:.85rem;min-height:1.2em;margin-top:6px}
+
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:30}
+.toast.show{opacity:1}
+
+@media (max-width:640px){
+  h1{font-size:1.8rem}
+  .job{grid-template-columns:56px 1fr;gap:12px}
+  .leaf{width:56px}
+  .side{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;min-width:0}
+  .grid{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+
+/* Login details */
+.login-head{grid-column:1/-1;margin:10px 0 -2px;padding-top:14px;border-top:1px solid var(--line)}
+.login-head h3{margin:0;font-size:1rem}
+.login-head p{margin:2px 0 0;font-size:.85rem;color:var(--muted)}
+.pw-wrap{display:flex;gap:6px}
+.pw-wrap input{flex:1}
+.linkbtn{background:none;border:0;padding:0;color:var(--primary);cursor:pointer;font-weight:600;font-size:.85rem;text-align:left}
+.login-panel{grid-column:1/-1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.login-panel .open-login{display:inline-block;margin-bottom:8px;font-weight:600}
+.cred{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.cred:first-of-type{border-top:0}
+.cred .k{color:var(--muted);font-size:.9rem}
+.cred .v{font-weight:600;word-break:break-all;font-variant-numeric:tabular-nums}
+.cred .v.masked{letter-spacing:.15em}
+.cred .b{display:flex;gap:2px}
+.lockbar{display:none;align-items:center;gap:8px;font-size:.85rem;color:var(--green);margin-top:4px;font-weight:600}
+.lockbar.on{display:flex}
+.pin-overlay{z-index:25}
+.pin-dialog{max-width:380px}
+.pin-dialog p{color:var(--muted);margin:0 0 12px;font-size:.92rem}
+@media (max-width:640px){ .cred{grid-template-columns:1fr auto} .cred .k{grid-column:1/-1} }
+
+/* Documents */
+.doc-list{list-style:none;margin:0 0 8px;padding:0}
+.doc{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.doc:first-child{border-top:0}
+.doc .ic{font-size:1.2rem;text-align:center}
+.doc .nm{font-weight:600;word-break:break-word;line-height:1.3}
+.doc .meta{display:block;font-weight:400;font-size:.8rem;color:var(--muted)}
+.doc .b{display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+.doc .b a{font-size:.9rem;padding:6px 10px;text-decoration:none;border-radius:8px;font-weight:600;color:var(--muted)}
+.doc .b a:hover{background:var(--grey-bg);color:var(--ink)}
+.doc-empty{color:var(--muted);font-size:.9rem;margin:0 0 8px}
+.doc-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.link-add{display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px;margin-top:8px}
+.link-add input{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:40px;min-width:0}
+.docs-panel{grid-column:1/-1;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.docs-panel .drive{display:inline-block;margin-top:6px;font-weight:600}
+@media (max-width:640px){ .link-add{grid-template-columns:1fr} }
+</style>
+<style>
+.top-actions{display:flex;gap:8px;align-items:center}
+.sync{font-size:.85rem;color:var(--muted)}
+.sync.err{color:var(--red);font-weight:600}
+.doc.pending .nm{color:var(--muted)}
+.tool .links{display:flex;gap:8px;flex-wrap:wrap}
+.tool .links a{text-decoration:none}
+.switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.loading-full{padding:40px 0;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Job deadlines</h1>
+      <p class="today" id="today"></p>
+      <div class="sync" id="sync">Loading from your Google Sheet…</div>
+      <div class="lockbar" id="lockBar">🔓 Passwords unlocked <button type="button" class="btn ghost" id="lockNow">Lock now</button></div>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost" id="refreshBtn" type="button" title="Load the latest from your Google Sheet">Refresh</button>
+      <button class="btn primary" id="addBtn" type="button" disabled>+ Add a job</button>
+    </div>
+  </header>
+
+  <section class="soon" aria-labelledby="soonTitle">
+    <h2 id="soonTitle">Coming up</h2>
+    <div id="soonRow"></div>
+  </section>
+
+  <section aria-labelledby="listTitle">
+    <div class="list-head"><h2 id="listTitle">All tracked jobs</h2></div>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Job type">
+        <button type="button" data-sector="all" aria-pressed="true">All</button>
+        <button type="button" data-sector="govt" aria-pressed="false">Government</button>
+        <button type="button" data-sector="private" aria-pressed="false">Private</button>
+      </div>
+      <select id="viewSel" aria-label="Which jobs to show">
+        <option value="upcoming">Upcoming</option>
+        <option value="past">Past and finished</option>
+        <option value="all">Everything</option>
+      </select>
+      <input id="search" type="search" placeholder="Search by post or organisation" aria-label="Search">
+    </div>
+    <ul class="jobs" id="jobList"></ul>
+  </section>
+
+  <section class="tools" aria-labelledby="toolsTitle">
+    <h2 id="toolsTitle">Reminders, Sheet and Drive</h2>
+
+    <div class="tool">
+      <h3>Remind me before</h3>
+      <p>Jobs show up in “Coming up” and in your reminder email this many days before the last date or exam date.</p>
+      <select id="windowSel" aria-label="Reminder window">
+        <option value="3">3 days</option><option value="5">5 days</option><option value="7">7 days</option>
+        <option value="10">10 days</option><option value="14">14 days</option><option value="30">30 days</option>
+      </select>
+    </div>
+
+    <div class="tool">
+      <h3>Morning email</h3>
+      <p id="emailText">Get one email around 7 AM listing anything coming up. Nothing is sent on quiet days.</p>
+      <div class="switch-row"><button class="btn" id="emailBtn" type="button" disabled>Turn on</button></div>
+    </div>
+
+    <div class="tool">
+      <h3>Your Google Sheet and Drive</h3>
+      <p>Every job is a row in your Sheet. Each job also gets its own folder inside “Job Applications” in Drive, and files you attach go there.</p>
+      <div class="links">
+        <a class="btn" id="sheetLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Open Google Sheet</a>
+        <a class="btn" id="rootLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Open Drive folder</a>
+      </div>
+    </div>
+
+    <div class="tool">
+      <h3>This device</h3>
+      <p>This device is connected to your Google Sheet. Disconnect it if it’s a shared or borrowed computer.</p>
+      <button class="btn danger" id="disconnectBtn" type="button">Disconnect this device</button>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle">Add a job</h2>
+    <form id="jobForm" novalidate>
+      <div class="grid">
+        <div class="field full"><label for="f_title">Post name</label><input id="f_title" required placeholder="e.g. SSC CGL 2026, Clerk, Junior Engineer"></div>
+        <div class="field"><label for="f_org">Organisation</label><input id="f_org" placeholder="e.g. SSC, WBPSC, Tata Steel"></div>
+        <div class="field"><label for="f_sector">Type</label>
+          <select id="f_sector"><option value="govt">Government</option><option value="private">Private</option></select></div>
+        <div class="field"><label for="f_category">Category</label>
+          <select id="f_category">
+            <option>SSC</option><option>Banking</option><option>Railway</option><option>UPSC</option>
+            <option>State (West Bengal)</option><option>Police / Defence</option><option>PSU</option>
+            <option>Teaching</option><option>Private company</option><option>Other</option>
+          </select></div>
+        <div class="field"><label for="f_status">Status</label><select id="f_status"></select></div>
+        <div class="field"><label for="f_start">Apply from</label><input id="f_start" type="date"></div>
+        <div class="field"><label for="f_last">Last date to apply</label><input id="f_last" type="date"></div>
+        <div class="field"><label for="f_exam">Exam date</label><input id="f_exam" type="date"><span class="hint">Leave empty if not announced yet</span></div>
+        <div class="field"><label for="f_fee">Application fee</label><input id="f_fee" placeholder="e.g. ₹100"></div>
+        <div class="field full"><label for="f_link">Official notification link</label><input id="f_link" type="url" placeholder="https://"></div>
+        <div class="field full"><label for="f_notes">Notes</label><textarea id="f_notes" placeholder="Eligibility, age limit, syllabus, documents needed…"></textarea></div>
+
+        <div class="login-head"><h3>Login and application details</h3><p>Fill these after you register. Everything here is optional.</p></div>
+        <div class="field full"><label for="f_loginUrl">Login page link</label><input id="f_loginUrl" type="url" placeholder="https://"><span class="hint">The candidate login page, often different from the notice link</span></div>
+        <div class="field"><label for="f_username">Username or email ID</label><input id="f_username" autocomplete="off"></div>
+        <div class="field"><label for="f_pw">Password</label>
+          <div class="pw-wrap"><input id="f_pw" type="password" autocomplete="new-password"><button type="button" class="btn ghost" id="pwToggle" aria-label="Show password">Show</button></div>
+          <span class="hint" id="pwHint">Encrypted with your PIN before it’s saved to the Sheet</span>
+          <button type="button" class="linkbtn" id="pwRemove" hidden>Remove saved password</button>
+        </div>
+        <div class="field"><label for="f_regNo">Registration number</label><input id="f_regNo" autocomplete="off"></div>
+        <div class="field"><label for="f_appNo">Application number</label><input id="f_appNo" autocomplete="off"></div>
+        <div class="field"><label for="f_rollNo">Roll number</label><input id="f_rollNo" autocomplete="off"><span class="hint">From the admit card</span></div>
+        <div class="field"><label for="f_payRef">Payment reference</label><input id="f_payRef" autocomplete="off" placeholder="Transaction or UTR number"></div>
+
+        <div class="login-head"><h3>Documents</h3><p>Files you attach are uploaded to this job’s own folder in your Google Drive.</p></div>
+        <div class="field full">
+          <ul class="doc-list" id="draftDocs"></ul>
+          <div class="doc-add">
+            <label class="btn file-label">Upload PDF or photo<input type="file" id="docFile" multiple accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.doc,.docx"></label>
+            <a class="btn ghost" id="dlgFolder" href="#" target="_blank" rel="noopener noreferrer" hidden>Open this job’s folder</a>
+          </div>
+          <div class="link-add">
+            <input id="linkName" placeholder="Name, e.g. Aadhaar" aria-label="Document name">
+            <input id="linkUrl" type="url" placeholder="DigiLocker or other link" aria-label="Document link">
+            <button type="button" class="btn" id="linkAdd">Add link</button>
+          </div>
+          <span class="hint">Up to 15 MB per file.</span>
+        </div>
+      </div>
+      <div class="err" id="formErr" role="alert"></div>
+      <div class="dialog-foot">
+        <button type="button" class="btn danger" id="delBtn" hidden>Delete</button>
+        <div class="right">
+          <button type="button" class="btn" id="cancelBtn">Cancel</button>
+          <button type="submit" class="btn primary" id="saveBtn">Save job</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay pin-overlay" id="pinOverlay">
+  <div class="dialog pin-dialog" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+    <h2 id="pinTitle">Unlock passwords</h2>
+    <p id="pinText"></p>
+    <form id="pinForm" novalidate>
+      <div class="field"><label for="pinIn">PIN</label><input id="pinIn" type="password" autocomplete="off" inputmode="numeric"></div>
+      <div class="field" id="pinConfirmWrap" style="margin-top:10px"><label for="pinIn2">Type the PIN again</label><input id="pinIn2" type="password" autocomplete="off" inputmode="numeric"></div>
+      <div class="err" id="pinErr" role="alert"></div>
+      <div class="dialog-foot">
+        <button type="button" class="linkbtn" id="pinForgot">Forgot PIN?</button>
+        <div class="right">
+          <button type="button" class="btn" id="pinCancel">Cancel</button>
+          <button type="submit" class="btn primary" id="pinOk">Unlock</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overlay pin-overlay" id="connOverlay">
+  <div class="dialog pin-dialog" role="dialog" aria-modal="true" aria-labelledby="connTitle">
+    <h2 id="connTitle">Connect to your Google Sheet</h2>
+    <p>Paste the web app link and access key from your Apps Script. You only need to do this once on each device.</p>
+    <form id="connForm" novalidate>
+      <div class="field"><label for="connUrl">Web app link</label><input id="connUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div>
+      <div class="field" style="margin-top:10px"><label for="connKey">Access key</label><input id="connKey" type="password" autocomplete="off"></div>
+      <div class="err" id="connErr" role="alert"></div>
+      <div class="dialog-foot"><span></span><div class="right"><button type="submit" class="btn primary" id="connOk">Connect</button></div></div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  function show(msg){ var el = document.getElementById("sync"); if (el){ el.className = "sync err"; el.textContent = msg; } }
+  window.addEventListener("error", function(e){ show("Error: " + (e.message || "script error") + (e.lineno ? " (line " + e.lineno + ")" : "")); });
+  setTimeout(function(){ if (!window.__jtStarted) show("The page didn’t load completely. Refresh. If it keeps happening, upload index.html to GitHub again."); }, 4000);
+})();
+</script>
+<script>
+(function(){
+"use strict";
+window.__jtStarted = true;
+
+/* ---------- basics ---------- */
+const STATUSES = [["interested","Want to apply"],["applied","Applied"],["admit","Admit card out"],["exam","Exam given"],["selected","Selected"],["dropped","Not applying"]];
+const STATUS_LABEL = Object.fromEntries(STATUSES);
+const ACTIVE = new Set(["interested","applied","admit"]);
+const CRED_FIELDS = [["username","Username or email"],["regNo","Registration no."],["appNo","Application no."],["rollNo","Roll no."],["payRef","Payment reference"]];
+const MAX_FILE = 15 * 1024 * 1024;
+
+const state = { jobs:[], sector:"all", view:"upcoming", q:"", windowDays:7, loaded:false, editingId:null,
+  sheetUrl:"", rootFolderUrl:"", dailyEmail:false, email:"", lastLoad:0 };
+let pendingSaves = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = u => /^https:\/\//i.test(u || "") ? u : "";
+const folderUrl = id => id ? "https://drive.google.com/drive/folders/" + encodeURIComponent(id) : "";
+function newId(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+/* Connection to your Apps Script API. Only the link and key are kept on this device; all job data stays in your Sheet. */
+const CONN_KEY = "jobtracker.connection.v1";
+function loadConn(){ try{ const c = JSON.parse(localStorage.getItem(CONN_KEY) || "null"); return c && c.url && c.key ? c : null; }catch(e){ return null; } }
+function saveConn(c){ try{ c ? localStorage.setItem(CONN_KEY, JSON.stringify(c)) : localStorage.removeItem(CONN_KEY); }catch(e){} }
+let conn = loadConn();
+function apiError(code, msg){ const e = new Error(msg || code); e.code = code; return e; }
+async function server(fn, ...args){
+  if (!conn) throw apiError("NOT_CONNECTED");
+  let res;
+  try{
+    // text/plain keeps this a "simple" request, which Apps Script accepts from other websites
+    res = await fetch(conn.url, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key: conn.key, fn, args}) });
+  }catch(e){ throw apiError("NETWORK"); }
+  let d;
+  try{ d = await res.json(); }catch(e){ throw apiError("BAD_RESPONSE"); }
+  if (!d || !d.ok){
+    const m = String(d && d.error || "");
+    throw apiError(/BAD_KEY/.test(m) ? "BAD_KEY" : /NO_KEY_SET/.test(m) ? "NO_KEY_SET" : "SERVER", m);
+  }
+  return d.result;
+}
+function explain(e){
+  switch(e && e.code){
+    case "BAD_KEY": return "That access key doesn’t match. Run showAccessKey in Apps Script and copy it again.";
+    case "NO_KEY_SET": return "The script has no access key yet. In Apps Script, run createAccessKey first.";
+    case "NETWORK": return "Couldn’t reach the script. Check your internet, that the link ends in /exec, and that the deployment’s access is set to “Anyone”.";
+    case "BAD_RESPONSE": return "That link didn’t answer like the tracker script. Copy the Web app URL from Deploy › Manage deployments.";
+    default: return "The script reported a problem: " + ((e && e.message) || "unknown error");
+  }
+}
+
+let connResolve = null;
+function openConnect(message){
+  $("connUrl").value = conn ? conn.url : "";
+  $("connKey").value = "";
+  $("connErr").textContent = message || "";
+  $("connOverlay").classList.add("open");
+  setTimeout(() => (conn ? $("connKey") : $("connUrl")).focus(), 30);
+}
+$("connForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const url = $("connUrl").value.trim().replace(/\/+$/, "");
+  const key = $("connKey").value.trim();
+  if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[\w-]+\/exec$/.test(url)){
+    $("connErr").textContent = "Paste the Web app URL. It starts with https://script.google.com/ and ends with /exec."; $("connUrl").focus(); return;
+  }
+  if (!key){ $("connErr").textContent = "Paste your access key."; $("connKey").focus(); return; }
+  const prev = conn; conn = {url, key};
+  $("connOk").disabled = true; $("connErr").textContent = "Connecting…";
+  try{
+    const d = await server("getData");
+    saveConn(conn);
+    $("connOverlay").classList.remove("open");
+    applyData(d);
+    toast("Connected to your Google Sheet");
+  }catch(err){
+    conn = prev;
+    $("connErr").textContent = explain(err);
+  }finally{ $("connOk").disabled = false; }
+});
+
+let toastT = null;
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200); }
+function setSync(text, isErr){ const el = $("sync"); el.textContent = text; el.classList.toggle("err", !!isErr); }
+function syncIdle(){ if (!pendingSaves) setSync(state.email ? `Saved to your Google Sheet (${state.email})` : "Saved to your Google Sheet"); }
+
+/* ---------- dates ---------- */
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function parseISO(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); if (!m) return null; const d = new Date(+m[1], +m[2]-1, +m[3]); return isNaN(d) ? null : d; }
+function todayMid(){ const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+function daysUntil(s){ const d = parseISO(s); return d ? Math.round((d - todayMid())/86400000) : null; }
+function fmt(s){ const d = parseISO(s); return d ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : ""; }
+function toISO(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+
+function nextEvent(j){
+  if (j.status === "interested" && j.lastDate) return {date:j.lastDate, label:"Last date"};
+  if ((j.status === "applied" || j.status === "admit") && j.examDate) return {date:j.examDate, label:"Exam"};
+  return null;
+}
+function urgency(days){ if (days === null || days < 0) return "grey"; if (days <= 3) return "red"; if (days <= state.windowDays) return "amber"; return "green"; }
+function daysText(days, label){
+  if (days === null) return "";
+  const last = label === "Last date";
+  if (days < 0) return last ? "Last date passed" : "Exam date passed";
+  if (days === 0) return last ? "Last date is today" : "Exam is today";
+  if (days === 1) return last ? "1 day left to apply" : "Exam tomorrow";
+  return last ? `${days} days left to apply` : `Exam in ${days} days`;
+}
+function isUpcoming(j){ if (!ACTIVE.has(j.status)) return false; const ev = nextEvent(j); return !ev || daysUntil(ev.date) >= 0; }
+
+/* ---------- load and save ---------- */
+function applyData(d){
+    state.jobs = d.jobs || [];
+    state.windowDays = d.settings.windowDays || 7;
+    vaultMeta = d.settings.vault || null;
+    state.sheetUrl = d.sheetUrl || ""; state.rootFolderUrl = d.rootFolderUrl || "";
+    state.dailyEmail = !!d.dailyEmail; state.email = d.email || "";
+    state.loaded = true; state.lastLoad = Date.now();
+    $("addBtn").disabled = false;
+    syncIdle(); renderTools(); render();
+    // Remember this page's address so the morning email can link back to it
+    const here = location.protocol === "https:" ? location.origin + location.pathname : "";
+    if (here && d.settings.appUrl !== here) server("saveSettings", {appUrl: here}).catch(() => {});
+}
+async function load(quiet){
+  if (!conn){ setSync("Not connected yet."); render(); openConnect(); return; }
+  if (!quiet) setSync("Loading from your Google Sheet…");
+  try{
+    applyData(await server("getData"));
+  }catch(e){
+    if (e.code === "BAD_KEY" || e.code === "NO_KEY_SET"){ setSync("Not connected.", true); openConnect(explain(e)); }
+    else setSync(e.code === "NETWORK" ? "Couldn’t reach your Google Sheet. Check your internet and tap Refresh." : explain(e), true);
+    if (!state.loaded) render();
+  }
+}
+async function persistJob(job, quiet){
+  const i = state.jobs.findIndex(j => j.id === job.id);
+  if (i >= 0) state.jobs[i] = job; else state.jobs.push(job);
+  render();
+  pendingSaves++; setSync("Saving to your Google Sheet…");
+  try{
+    const saved = await server("saveJob", job);
+    const k = state.jobs.findIndex(j => j.id === saved.id);
+    if (k >= 0) state.jobs[k] = saved;
+    pendingSaves--; syncIdle(); render();
+    return true;
+  }catch(e){
+    pendingSaves--;
+    setSync("Last change wasn’t saved. Tap Refresh and try again.", true);
+    if (!quiet) toast("Couldn’t save to your Google Sheet. Check your connection.");
+    return false;
+  }
+}
+async function removeJob(id){
+  state.jobs = state.jobs.filter(j => j.id !== id); render();
+  pendingSaves++; setSync("Saving to your Google Sheet…");
+  try{ await server("deleteJob", id); pendingSaves--; syncIdle(); }
+  catch(e){ pendingSaves--; setSync("Delete wasn’t saved. Tap Refresh and try again.", true); }
+}
+
+/* ---------- rendering ---------- */
+function filtered(){
+  const q = state.q.trim().toLowerCase();
+  let list = state.jobs.filter(j => state.sector === "all" || j.sector === state.sector);
+  if (state.view === "upcoming") list = list.filter(isUpcoming);
+  else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
+  if (q) list = list.filter(j => [j.title, j.org, j.category, j.notes].join(" ").toLowerCase().includes(q));
+  const key = j => { const e = nextEvent(j); const d = e ? daysUntil(e.date) : null; return d === null ? 1e9 : d < 0 ? 1e8 - d : d; };
+  return list.sort((a,b) => key(a) - key(b) || (a.title||"").localeCompare(b.title||""));
+}
+function leafHTML(j){
+  const ev = nextEvent(j); const d = ev ? parseISO(ev.date) : null;
+  if (!d) return `<div class="leaf none u-grey" aria-hidden="true"><div class="m">&nbsp;</div><div class="d">—</div></div>`;
+  return `<div class="leaf u-${urgency(daysUntil(ev.date))}" aria-hidden="true"><div class="m">${MONTHS[d.getMonth()]}</div><div class="d">${d.getDate()}</div></div>`;
+}
+function gcalLink(j){
+  const ev = nextEvent(j) || (j.lastDate ? {date:j.lastDate,label:"Last date"} : (j.examDate ? {date:j.examDate,label:"Exam"} : null));
+  const d = ev && parseISO(ev.date); if (!d) return "";
+  const end = new Date(d); end.setDate(end.getDate()+1);
+  const ymd = x => toISO(x).replace(/-/g,"");
+  const text = `${ev.label === "Exam" ? "Exam" : "Last date to apply"}: ${j.title}${j.org ? " ("+j.org+")" : ""}`;
+  const details = [j.link ? "Official notice: " + j.link : "", j.notes || ""].filter(Boolean).join("\n\n");
+  return "https://calendar.google.com/calendar/render?" + new URLSearchParams({action:"TEMPLATE", text, dates:`${ymd(d)}/${ymd(end)}`, details}).toString();
+}
+
+const openLogins = new Set(), openDocs = new Set();
+const revealed = new Map();
+function hasLogin(j){ return !!(j.loginUrl || j.pwEnc || CRED_FIELDS.some(([k]) => j[k])); }
+function loginPanelHTML(j){
+  const url = safeUrl(j.loginUrl);
+  const rows = CRED_FIELDS.filter(([k]) => j[k]).map(([k,l]) =>
+    `<div class="cred"><span class="k">${esc(l)}</span><span class="v">${esc(j[k])}</span><span class="b"><button type="button" class="btn ghost" data-copy="${esc(j.id)}" data-field="${k}">Copy</button></span></div>`).join("");
+  let pw = "";
+  if (j.pwEnc){
+    const shown = revealed.has(j.id);
+    pw = `<div class="cred"><span class="k">Password</span><span class="v${shown ? "" : " masked"}">${shown ? esc(revealed.get(j.id)) : "••••••••"}</span>
+      <span class="b"><button type="button" class="btn ghost" data-pwshow="${esc(j.id)}">${shown ? "Hide" : "Show"}</button><button type="button" class="btn ghost" data-pwcopy="${esc(j.id)}">Copy</button></span></div>`;
+  }
+  return `<div class="login-panel">${url ? `<a class="open-login" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open login page</a>` : ""}${rows}${pw}</div>`;
+}
+function docIcon(d){ return d.kind === "link" ? "🔗" : /pdf/i.test(d.type || d.name) ? "📄" : /^image\//.test(d.type || "") ? "🖼️" : "📎"; }
+function fmtSize(n){ return n > 1048576 ? (n/1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n/1024)) + " KB"; }
+function docItemHTML(d, editing){
+  const url = safeUrl(d.url);
+  const meta = d.pending ? "Uploading to Drive…" : d.kind === "file" ? `${fmtSize(d.size || 0)} in Google Drive` : /digilocker/i.test(d.url) ? "DigiLocker" : /drive\.google|docs\.google/i.test(d.url) ? "Google Drive" : "Link";
+  const btns = d.pending ? "" : editing
+    ? `<button type="button" class="btn ghost danger" data-docdel="${esc(d.id)}">Remove</button>`
+    : (url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open</a>` : "");
+  return `<li class="doc${d.pending ? " pending" : ""}"><span class="ic" aria-hidden="true">${docIcon(d)}</span><span class="nm">${esc(d.name)}<span class="meta">${esc(meta)}</span></span><span class="b">${btns}</span></li>`;
+}
+function docsPanelHTML(j){
+  const f = folderUrl(j.folderId);
+  return `<div class="docs-panel"><ul class="doc-list">${(j.docs || []).map(d => docItemHTML(d, false)).join("")}</ul>
+    ${f ? `<a class="drive" href="${esc(f)}" target="_blank" rel="noopener noreferrer">Open this job’s Drive folder</a>` : ""}</div>`;
+}
+
+function render(){
+  $("today").textContent = new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const row = $("soonRow"), ul = $("jobList");
+  $("soonTitle").textContent = `Coming up in the next ${state.windowDays} days`;
+  if (!state.loaded){ row.innerHTML = `<div class="soon-empty">Loading…</div>`; ul.innerHTML = ""; return; }
+
+  const soon = state.jobs.map(j => ({j, ev:nextEvent(j)}))
+    .filter(x => x.ev && ACTIVE.has(x.j.status)).map(x => ({...x, days:daysUntil(x.ev.date)}))
+    .filter(x => x.days !== null && x.days >= 0 && x.days <= state.windowDays).sort((a,b) => a.days - b.days);
+  if (!soon.length){
+    row.innerHTML = `<div class="soon-empty">${state.jobs.length ? "No last dates or exams in this window. You’re clear for now." : "Add a job below and its deadline will show up here when it gets close."}</div>`;
+  } else {
+    row.innerHTML = `<div class="soon-row">` + soon.map(({j,ev,days}) => {
+      const num = days === 0 ? "Today" : String(days);
+      const unit = days === 0 ? (ev.label === "Exam" ? "exam day" : "last day to apply") : (days === 1 ? "day left" : "days left");
+      return `<button type="button" class="leaf-big u-${urgency(days)}" data-edit="${esc(j.id)}" aria-label="${esc(j.title)}: ${esc(daysText(days, ev.label))}">
+        <div class="band">${ev.label === "Exam" ? "Exam" : "Last date"} ${esc(fmt(ev.date).replace(/ \d{4}$/,""))}</div>
+        <div class="num">${esc(num)}</div><div class="unit">${esc(unit)}</div><div class="what">${esc(j.title)}</div></button>`;
+    }).join("") + `</div>`;
+  }
+  document.title = soon.length ? `(${soon.length}) Job deadlines` : "Job deadlines";
+
+  const list = filtered();
+  $("listTitle").textContent = `${state.view === "past" ? "Past and finished" : state.view === "all" ? "All tracked jobs" : "Upcoming jobs"} (${list.length})`;
+  if (!list.length){
+    ul.innerHTML = state.jobs.length
+      ? `<li class="empty"><strong>Nothing matches</strong>Try another filter or clear the search.</li>`
+      : `<li class="empty"><strong>No jobs yet</strong>When you see a notification you’re interested in, add it with its last date and exam date.<br><br><button type="button" class="btn primary" data-add="1">+ Add your first job</button></li>`;
+    return;
+  }
+  ul.innerHTML = list.map(j => {
+    const ev = nextEvent(j); const days = ev ? daysUntil(ev.date) : null; const u = urgency(days);
+    const missed = j.status === "interested" && days !== null && days < 0;
+    const leftTxt = ev ? daysText(days, ev.label) : (j.status === "applied" || j.status === "admit") ? "Exam date not out yet" : STATUS_LABEL[j.status] || "";
+    const link = safeUrl(j.link), cal = gcalLink(j), nDocs = (j.docs || []).length;
+    const opts = STATUSES.map(([k,l]) => `<option value="${k}"${k===j.status?" selected":""}>${esc(l)}</option>`).join("");
+    const dates = [
+      j.startDate ? `<span>Apply from <b>${esc(fmt(j.startDate))}</b></span>` : "",
+      j.lastDate ? `<span>Last date <b>${esc(fmt(j.lastDate))}</b></span>` : "",
+      j.examDate ? `<span>Exam <b>${esc(fmt(j.examDate))}</b></span>` : "",
+      j.fee ? `<span>Fee <b>${esc(j.fee)}</b></span>` : ""].join("");
+    return `<li class="job">
+      ${leafHTML(j)}
+      <div>
+        <h3>${esc(j.title)}</h3>
+        ${j.org ? `<p class="org">${esc(j.org)}</p>` : `<div style="height:6px"></div>`}
+        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}</div>
+        <div class="dates">${dates}</div>
+        ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
+      </div>
+      <div class="side">
+        <span class="left ${missed ? "grey" : u}">${esc(missed ? "Missed the last date" : leftTxt)}</span>
+        <select data-status="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${opts}</select>
+        <div class="actions">
+          ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Notice</a>` : ""}
+          ${cal ? `<a href="${esc(cal)}" target="_blank" rel="noopener noreferrer" title="Add this date to Google Calendar">Calendar</a>` : ""}
+          ${nDocs || j.folderId ? `<button type="button" class="btn ghost" data-docs="${esc(j.id)}" aria-expanded="${openDocs.has(j.id)}">Docs${nDocs ? ` (${nDocs})` : ""}</button>` : ""}
+          ${hasLogin(j) ? `<button type="button" class="btn ghost" data-login="${esc(j.id)}" aria-expanded="${openLogins.has(j.id)}">Login</button>` : ""}
+          <button type="button" class="btn ghost" data-edit="${esc(j.id)}">Edit</button>
+        </div>
+      </div>
+      ${hasLogin(j) && openLogins.has(j.id) ? loginPanelHTML(j) : ""}
+      ${openDocs.has(j.id) ? docsPanelHTML(j) : ""}
+    </li>`;
+  }).join("");
+}
+function renderTools(){
+  $("windowSel").value = String(state.windowDays);
+  $("emailBtn").disabled = false;
+  $("emailBtn").textContent = state.dailyEmail ? "Turn off" : "Turn on";
+  $("emailText").textContent = state.dailyEmail
+    ? `On. Around 7 AM you’ll get one email at ${state.email || "your Gmail"} listing anything coming up. Nothing is sent on quiet days.`
+    : "Get one email around 7 AM listing anything coming up. Nothing is sent on quiet days.";
+  if (state.sheetUrl){ $("sheetLink").href = state.sheetUrl; $("sheetLink").hidden = false; }
+  if (state.rootFolderUrl){ $("rootLink").href = state.rootFolderUrl; $("rootLink").hidden = false; }
+}
+
+/* ---------- clipboard ---------- */
+async function copyText(text){
+  try{ await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try{ const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly",""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; }catch(e2){ return false; }
+  }
+}
+
+/* ---------- password vault (AES-GCM with a key from your PIN; only the encrypted text reaches the Sheet) ---------- */
+const VAULT_CHECK = "job-tracker-ok";
+const cryptoOK = !!(window.crypto && crypto.subtle);
+let vaultMeta = null, vaultKey = null, lockTimer = null;
+const b64 = buf => { const a = new Uint8Array(buf); let s = ""; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(pin, salt){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:250000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+}
+async function encStr(key, text){ const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(text)); return {iv:b64(iv), ct:b64(ct)}; }
+async function decStr(key, o){ const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(o.iv)}, key, unb64(o.ct)); return new TextDecoder().decode(pt); }
+function touchUnlock(){ clearTimeout(lockTimer); lockTimer = setTimeout(() => { lockVault(); toast("Passwords locked after 5 minutes"); }, 5*60*1000); }
+function lockVault(){ vaultKey = null; revealed.clear(); clearTimeout(lockTimer); $("lockBar").classList.remove("on"); render(); }
+async function ensureUnlocked(){
+  if (vaultKey){ touchUnlock(); return true; }
+  if (!cryptoOK){ toast("This browser can’t protect passwords. Try Chrome."); return false; }
+  return askPin(vaultMeta ? "unlock" : "create");
+}
+let pinResolve = null, pinMode = "unlock", forgotArmed = false;
+function askPin(mode){
+  pinMode = mode; forgotArmed = false;
+  $("pinTitle").textContent = mode === "create" ? "Set a PIN for passwords" : "Unlock passwords";
+  $("pinText").textContent = mode === "create"
+    ? "Passwords are encrypted with this PIN before they reach your Google Sheet, so the Sheet only holds scrambled text. Use at least 6 digits and don’t reuse your phone or bank PIN. If you forget it, saved passwords can’t be recovered."
+    : "Enter your PIN to see or copy saved passwords. It’s the same PIN on every device. They lock again after 5 minutes.";
+  $("pinConfirmWrap").hidden = mode !== "create";
+  $("pinForgot").hidden = mode === "create"; $("pinForgot").textContent = "Forgot PIN?";
+  $("pinOk").textContent = mode === "create" ? "Set PIN" : "Unlock";
+  $("pinIn").value = ""; $("pinIn2").value = ""; $("pinErr").textContent = "";
+  $("pinOverlay").classList.add("open"); setTimeout(() => $("pinIn").focus(), 30);
+  return new Promise(res => { pinResolve = res; });
+}
+function closePin(result){ $("pinOverlay").classList.remove("open"); const r = pinResolve; pinResolve = null; if (r) r(result); }
+$("pinForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const pin = $("pinIn").value;
+  $("pinOk").disabled = true;
+  try{
+    if (pinMode === "create"){
+      if (pin.length < 6){ $("pinErr").textContent = "Use at least 6 digits or characters."; return; }
+      if (pin !== $("pinIn2").value){ $("pinErr").textContent = "The two PINs don’t match."; return; }
+      $("pinErr").textContent = "Saving…";
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveKey(pin, salt);
+      const meta = {salt:b64(salt), check: await encStr(key, VAULT_CHECK)};
+      try{ await server("saveSettings", {vault: meta}); }
+      catch(err){ $("pinErr").textContent = "Couldn’t save the PIN to your Sheet. Check your connection."; return; }
+      vaultMeta = meta; vaultKey = key;
+    } else {
+      $("pinErr").textContent = "Checking…";
+      const key = await deriveKey(pin, unb64(vaultMeta.salt));
+      let ok = false;
+      try{ ok = (await decStr(key, vaultMeta.check)) === VAULT_CHECK; }catch(err){ ok = false; }
+      if (!ok){ $("pinErr").textContent = "That PIN isn’t right."; $("pinIn").select(); return; }
+      vaultKey = key;
+    }
+    touchUnlock(); $("lockBar").classList.add("on"); closePin(true);
+  } finally { $("pinOk").disabled = false; }
+});
+$("pinCancel").addEventListener("click", () => closePin(false));
+$("pinOverlay").addEventListener("click", e => { if (e.target === $("pinOverlay")) closePin(false); });
+$("pinForgot").addEventListener("click", async () => {
+  if (!forgotArmed){ forgotArmed = true; $("pinForgot").textContent = "Tap again to erase all saved passwords and set a new PIN"; return; }
+  try{ await server("clearPasswords"); }catch(e){ toast("Couldn’t reach your Sheet. Try again."); return; }
+  state.jobs.forEach(j => { delete j.pwEnc; }); vaultMeta = null; revealed.clear();
+  closePin(false); render(); toast("Saved passwords erased. Set a new PIN next time you save one.");
+});
+$("lockNow").addEventListener("click", () => { lockVault(); toast("Passwords locked"); });
+async function revealPw(id, action){
+  const j = state.jobs.find(x => x.id === id); if (!j || !j.pwEnc) return;
+  if (action === "show" && revealed.has(id)){ revealed.delete(id); render(); return; }
+  if (!(await ensureUnlocked())) return;
+  let pw;
+  try{ pw = revealed.get(id) ?? await decStr(vaultKey, j.pwEnc); }
+  catch(err){ toast("This password was saved with a different PIN and can’t be opened."); return; }
+  if (action === "show"){ revealed.set(id, pw); render(); }
+  else toast((await copyText(pw)) ? "Password copied" : "Couldn’t copy. Tap Show and type it in instead.");
+}
+
+/* ---------- job dialog ---------- */
+$("f_status").innerHTML = STATUSES.map(([k,l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+let delArmed = false, pwRemoveArmed = false;
+let draft = { id:null, isNew:false, folderId:"", docs:[], newFiles:[], removedFiles:[], uploading:0 };
+
+function openDialog(id){
+  const j = id ? state.jobs.find(x => x.id === id) : null;
+  state.editingId = j ? j.id : null;
+  draft = { id: j ? j.id : newId("job_"), isNew: !j, folderId: j?.folderId || "", docs: (j?.docs || []).map(d => ({...d})), newFiles:[], removedFiles:[], uploading:0 };
+  $("dlgTitle").textContent = j ? "Edit job" : "Add a job";
+  $("f_title").value = j?.title || ""; $("f_org").value = j?.org || "";
+  $("f_sector").value = j?.sector || "govt";
+  $("f_category").value = j?.category || "SSC";
+  if ($("f_category").value !== (j?.category || "SSC")) $("f_category").value = "Other";
+  $("f_status").value = j?.status || "interested";
+  $("f_start").value = j?.startDate || ""; $("f_last").value = j?.lastDate || ""; $("f_exam").value = j?.examDate || "";
+  $("f_fee").value = j?.fee || ""; $("f_link").value = j?.link || ""; $("f_notes").value = j?.notes || "";
+  $("f_loginUrl").value = j?.loginUrl || "";
+  CRED_FIELDS.forEach(([k]) => { $("f_" + k).value = j?.[k] || ""; });
+  $("f_pw").value = ""; $("f_pw").type = "password"; $("pwToggle").textContent = "Show";
+  $("f_pw").placeholder = j?.pwEnc ? "Saved. Type a new one to change it" : "";
+  $("f_pw").disabled = !cryptoOK;
+  $("pwHint").textContent = cryptoOK ? "Encrypted with your PIN before it’s saved to the Sheet" : "This browser can’t protect passwords, so it won’t be saved here";
+  $("pwRemove").hidden = !j?.pwEnc; $("pwRemove").textContent = "Remove saved password"; pwRemoveArmed = false;
+  $("linkName").value = ""; $("linkUrl").value = "";
+  $("formErr").textContent = "";
+  $("delBtn").hidden = !j; $("delBtn").textContent = "Delete"; delArmed = false;
+  renderDraftDocs();
+  $("overlay").classList.add("open");
+  setTimeout(() => $("f_title").focus(), 30);
+}
+function closeDialog(saved){
+  if (saved !== true && (draft.newFiles.length || (draft.isNew && draft.folderId))){
+    server("trashFiles", draft.newFiles, draft.isNew ? draft.folderId : "").catch(() => {});   // undo uploads from a cancelled edit
+  }
+  $("overlay").classList.remove("open"); state.editingId = null;
+}
+function renderDraftDocs(){
+  $("draftDocs").innerHTML = draft.docs.length ? draft.docs.map(d => docItemHTML(d, true)).join("") : `<li class="doc-empty">No documents yet.</li>`;
+  const f = folderUrl(draft.folderId);
+  $("dlgFolder").hidden = !f; if (f) $("dlgFolder").href = f;
+  $("saveBtn").disabled = draft.uploading > 0;
+  $("saveBtn").textContent = draft.uploading > 0 ? "Uploading…" : "Save job";
+}
+function readB64(file){
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+}
+$("docFile").addEventListener("change", async e => {
+  const files = Array.from(e.target.files || []); e.target.value = "";
+  const title = $("f_title").value.trim() || "Untitled job", org = $("f_org").value.trim();
+  for (const f of files){
+    if (f.size > MAX_FILE){ toast(`${f.name} is over 15 MB. Upload it in the Drive app and add the link instead.`); continue; }
+    const tmp = {id:newId("up_"), kind:"file", name:f.name, size:f.size, type:f.type, pending:true};
+    draft.docs.push(tmp); draft.uploading++; renderDraftDocs();
+    const myDraft = draft;
+    try{
+      const data = await readB64(f);
+      const r = await server("uploadFile", {folderId: myDraft.folderId, title, org, name: f.name, mimeType: f.type, data});
+      myDraft.folderId = r.folderId;
+      Object.assign(tmp, r.file); delete tmp.pending;
+      myDraft.newFiles.push(r.file.id);
+    }catch(err){
+      myDraft.docs = myDraft.docs.filter(d => d !== tmp);
+      toast(`Couldn’t upload ${f.name}. Check your connection and try again.`);
+    }
+    myDraft.uploading--;
+    if (myDraft === draft) renderDraftDocs();
+  }
+});
+$("linkAdd").addEventListener("click", () => {
+  const url = $("linkUrl").value.trim();
+  if (!/^https:\/\//i.test(url)){ $("formErr").textContent = "The document link should start with https://"; $("linkUrl").focus(); return; }
+  const name = $("linkName").value.trim() || (/digilocker/i.test(url) ? "DigiLocker document" : "Document link");
+  draft.docs.push({id:newId("doc_"), kind:"link", name, url, added:Date.now()});
+  $("linkName").value = ""; $("linkUrl").value = ""; $("formErr").textContent = "";
+  renderDraftDocs();
+});
+["linkName","linkUrl"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); $("linkAdd").click(); } }));
+$("draftDocs").addEventListener("click", e => {
+  const b = e.target.closest("[data-docdel]"); if (!b) return;
+  const id = b.getAttribute("data-docdel");
+  const d = draft.docs.find(x => x.id === id); if (!d) return;
+  draft.docs = draft.docs.filter(x => x.id !== id);
+  if (d.kind === "file"){
+    if (draft.newFiles.includes(id)){ draft.newFiles = draft.newFiles.filter(x => x !== id); server("trashFiles", [id], "").catch(() => {}); }
+    else draft.removedFiles.push(id);
+  }
+  renderDraftDocs();
+});
+$("pwToggle").addEventListener("click", () => {
+  const show = $("f_pw").type === "password";
+  $("f_pw").type = show ? "text" : "password"; $("pwToggle").textContent = show ? "Hide" : "Show";
+});
+$("pwRemove").addEventListener("click", () => {
+  pwRemoveArmed = !pwRemoveArmed;
+  $("pwRemove").textContent = pwRemoveArmed ? "Password will be removed when you save (undo)" : "Remove saved password";
+});
+$("f_sector").addEventListener("change", () => { if ($("f_sector").value === "private" && !state.editingId) $("f_category").value = "Private company"; });
+
+$("jobForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (draft.uploading) return;
+  const title = $("f_title").value.trim();
+  if (!title){ $("formErr").textContent = "Add the post name so you can recognise this job later."; $("f_title").focus(); return; }
+  const link = $("f_link").value.trim();
+  if (link && !/^https:\/\//i.test(link)){ $("formErr").textContent = "The notice link should start with https://"; $("f_link").focus(); return; }
+  const loginUrl = $("f_loginUrl").value.trim();
+  if (loginUrl && !/^https:\/\//i.test(loginUrl)){ $("formErr").textContent = "The login page link should start with https://"; $("f_loginUrl").focus(); return; }
+  const prev = state.editingId ? state.jobs.find(x => x.id === state.editingId) : null;
+  const job = {
+    id: draft.id, title, org: $("f_org").value.trim(),
+    sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
+    startDate: $("f_start").value, lastDate: $("f_last").value, examDate: $("f_exam").value,
+    fee: $("f_fee").value.trim(), link, notes: $("f_notes").value.trim(), loginUrl,
+    docs: draft.docs.map(({pending, ...d}) => d), folderId: draft.folderId, createdAt: prev?.createdAt || Date.now(),
+  };
+  CRED_FIELDS.forEach(([k]) => { job[k] = $("f_" + k).value.trim(); });
+  const newPw = $("f_pw").value;
+  if (newPw){
+    if (!(await ensureUnlocked())){ $("formErr").textContent = "Password not saved. Set or enter your PIN to protect it, or clear the password box."; return; }
+    job.pwEnc = await encStr(vaultKey, newPw);
+    revealed.delete(job.id);
+  } else if (prev?.pwEnc && !pwRemoveArmed) job.pwEnc = prev.pwEnc;
+  else revealed.delete(job.id);
+  if (!job.pwEnc) delete job.pwEnc;
+  $("f_pw").value = "";
+  const removed = draft.removedFiles.slice();
+  closeDialog(true);
+  toast(prev ? "Saving changes…" : "Saving job…");
+  const ok = await persistJob(job);
+  if (ok){ toast(prev ? "Job updated" : "Job added"); if (removed.length) server("trashFiles", removed, "").catch(() => {}); }
+});
+$("cancelBtn").addEventListener("click", () => closeDialog());
+$("overlay").addEventListener("click", e => { if (e.target === $("overlay")) closeDialog(); });
+$("delBtn").addEventListener("click", () => {
+  if (!delArmed){ delArmed = true; $("delBtn").textContent = "Tap again to delete (Drive files are kept)"; return; }
+  const id = state.editingId; closeDialog(); removeJob(id); toast("Job deleted. Its Drive folder was kept.");
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if ($("pinOverlay").classList.contains("open")) closePin(false);
+  else if ($("overlay").classList.contains("open")) closeDialog();
+});
+
+/* ---------- list and tools interactions ---------- */
+document.addEventListener("click", e => {
+  const t = e.target;
+  const ed = t.closest("[data-edit]"); if (ed){ if (state.loaded) openDialog(ed.getAttribute("data-edit")); return; }
+  if (t.closest("[data-add]")){ openDialog(null); return; }
+  const dc = t.closest("[data-docs]"); if (dc){ const id = dc.getAttribute("data-docs"); openDocs.has(id) ? openDocs.delete(id) : openDocs.add(id); render(); return; }
+  const lg = t.closest("[data-login]"); if (lg){ const id = lg.getAttribute("data-login"); openLogins.has(id) ? openLogins.delete(id) : openLogins.add(id); render(); return; }
+  const cp = t.closest("[data-copy]");
+  if (cp){ const j = state.jobs.find(x => x.id === cp.getAttribute("data-copy")); const f = cp.getAttribute("data-field");
+    if (j && j[f]) copyText(j[f]).then(ok => toast(ok ? "Copied" : "Couldn’t copy. Select the text and copy it manually.")); return; }
+  const sh = t.closest("[data-pwshow]"); if (sh){ revealPw(sh.getAttribute("data-pwshow"), "show"); return; }
+  const pc = t.closest("[data-pwcopy]"); if (pc){ revealPw(pc.getAttribute("data-pwcopy"), "copy"); return; }
+});
+$("addBtn").addEventListener("click", () => openDialog(null));
+let discArmed = false;
+$("disconnectBtn").addEventListener("click", () => {
+  if (!discArmed){ discArmed = true; $("disconnectBtn").textContent = "Tap again to disconnect"; return; }
+  discArmed = false; $("disconnectBtn").textContent = "Disconnect this device";
+  saveConn(null); conn = null;
+  vaultKey = null; revealed.clear();
+  state.jobs = []; state.loaded = false; $("addBtn").disabled = true;
+  render(); setSync("Disconnected. Your data is still safe in your Google Sheet."); openConnect();
+});
+$("refreshBtn").addEventListener("click", () => load(false));
+$("jobList").addEventListener("change", e => {
+  const sel = e.target.closest("select[data-status]"); if (!sel) return;
+  const j = state.jobs.find(x => x.id === sel.getAttribute("data-status")); if (!j) return;
+  persistJob({...j, status: sel.value});
+  toast(`Marked as “${STATUS_LABEL[sel.value]}”`);
+});
+document.querySelectorAll("[data-sector]").forEach(b => b.addEventListener("click", () => {
+  state.sector = b.getAttribute("data-sector");
+  document.querySelectorAll("[data-sector]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+$("viewSel").addEventListener("change", e => { state.view = e.target.value; render(); });
+$("search").addEventListener("input", e => { state.q = e.target.value; render(); });
+$("windowSel").addEventListener("change", e => {
+  state.windowDays = +e.target.value; render();
+  server("saveSettings", {windowDays: state.windowDays}).catch(() => toast("Couldn’t save the reminder setting."));
+});
+$("emailBtn").addEventListener("click", async () => {
+  const want = !state.dailyEmail;
+  $("emailBtn").disabled = true;
+  try{ state.dailyEmail = await server("setDailyEmail", want); toast(want ? "Morning email turned on" : "Morning email turned off"); }
+  catch(e){ toast("Couldn’t change the email setting. Try again."); }
+  renderTools();
+});
+
+/* Pick up changes made on your other devices when you come back to this tab */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.loaded && !pendingSaves &&
+      !$("overlay").classList.contains("open") && !$("connOverlay").classList.contains("open") && Date.now() - state.lastLoad > 30000) load(true);
+});
+
+render();
+load(false);
+})();
+</script>
+</body>
+</html>
