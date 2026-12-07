@@ -212,6 +212,11 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .tool .links{display:flex;gap:8px;flex-wrap:wrap}
 .tool .links a{text-decoration:none}
 .switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chip.ai-real{background:transparent;border:1px solid var(--green);color:var(--green)}
+.chip.ai-fake{background:transparent;border:1px solid var(--red);color:var(--red)}
+.chip.ai-unsure{background:transparent;border:1px solid var(--muted);color:var(--muted)}
+.ai-note{margin:6px 0 0;font-size:.85rem;color:var(--muted);word-break:break-word}
+.ai-note b{color:var(--ink);font-weight:600}
 .chip.ok{background:var(--green-bg);color:var(--green)}
 .chip.warn{background:var(--amber-bg);color:var(--amber)}
 .chip.bad{background:var(--red-bg);color:var(--red)}
@@ -251,9 +256,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
       </div>
       <select id="verSel" aria-label="Verification">
         <option value="all">Any check</option>
-        <option value="verified">Verified only</option>
-        <option value="unchecked">Not checked yet</option>
-        <option value="fake">Marked fake</option>
+        <option value="verified">Verified by me</option>
+        <option value="fake">Marked fake by me</option>
+        <option value="ai-real">AI: looks real</option>
+        <option value="ai-fake">AI: likely fake</option>
+        <option value="ai-unsure">AI: unsure</option>
+        <option value="none">Not checked by anyone</option>
       </select>
       <select id="viewSel" aria-label="Which jobs to show">
         <option value="upcoming">Upcoming</option>
@@ -322,7 +330,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
             <option value="verified">Verified on official site</option>
             <option value="fake">Fake or scam</option>
           </select>
-          <span class="hint">Verified means you found the same notice on the organisation’s own website</span></div>
+          <span class="hint">Your own check. Use the AI check button on the job card for a second opinion.</span></div>
         <div class="field"><label for="f_source">Found on</label>
           <select id="f_source">
             <option value="">Not sure</option>
@@ -626,7 +634,10 @@ async function removeJob(id){
 function filtered(){
   const q = state.q.trim().toLowerCase();
   let list = state.jobs.filter(j => state.sector === "all" || j.sector === state.sector);
-  if (state.verified !== "all") list = list.filter(j => (j.verified || "unchecked") === state.verified);
+  const vf = state.verified;
+  if (vf === "verified" || vf === "fake") list = list.filter(j => (j.verified || "unchecked") === vf);
+  else if (vf.startsWith("ai-")) list = list.filter(j => j.aiVerdict === vf.slice(3));
+  else if (vf === "none") list = list.filter(j => (j.verified || "unchecked") === "unchecked" && !j.aiVerdict);
   // "Marked fake" shows every fake post, whatever the date view says
   if (state.verified !== "fake"){
     if (state.view === "upcoming") list = list.filter(isUpcoming);
@@ -652,6 +663,7 @@ function gcalLink(j){
 }
 
 const openLogins = new Set(), openDocs = new Set();
+const aiBusy = new Set();
 const revealed = new Map();
 function hasLogin(j){ return !!(j.loginUrl || j.pwEnc || CRED_FIELDS.some(([k]) => j[k])); }
 function loginPanelHTML(j){
@@ -724,7 +736,13 @@ function render(){
       j.examDate ? `<span>Exam <b>${esc(fmt(j.examDate))}</b></span>` : "",
       j.fee ? `<span>Fee <b>${esc(j.fee)}</b></span>` : ""].join("");
     const ver = j.verified || "unchecked";
-    const verChip = ver === "verified" ? `<span class="chip ok">✓ Verified</span>` : ver === "fake" ? `<span class="chip bad">✕ Fake</span>` : `<span class="chip warn">Not verified</span>`;
+    const ai = j.aiVerdict || "";
+    const verChip = (ver === "verified" ? `<span class="chip ok">✓ Verified by you</span>`
+      : ver === "fake" ? `<span class="chip bad">✕ Fake (you)</span>`
+      : ai ? "" : `<span class="chip warn">Not verified</span>`)
+      + (ai === "real" ? `<span class="chip ai-real">AI: looks real</span>` : ai === "fake" ? `<span class="chip ai-fake">AI: likely fake</span>` : ai === "unsure" ? `<span class="chip ai-unsure">AI: unsure</span>` : "");
+    const aiSrc = safeUrl(j.aiSource);
+    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Source</a>` : ""}</p>` : "";
     return `<li class="job${ver === "fake" ? " is-fake" : ""}">
       ${leafHTML(j)}
       <div>
@@ -733,6 +751,7 @@ function render(){
         <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}${verChip}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}</div>
         <div class="dates">${dates}</div>
         ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
+        ${aiNote}
         ${addedText(j.createdAt) ? `<p class="added">${esc(addedText(j.createdAt))}</p>` : ""}
       </div>
       <div class="side">
@@ -743,6 +762,7 @@ function render(){
           ${cal ? `<a href="${esc(cal)}" target="_blank" rel="noopener noreferrer" title="Add this date to Google Calendar">Calendar</a>` : ""}
           ${nDocs || j.folderId ? `<button type="button" class="btn ghost" data-docs="${esc(j.id)}" aria-expanded="${openDocs.has(j.id)}">Docs${nDocs ? ` (${nDocs})` : ""}</button>` : ""}
           ${hasLogin(j) ? `<button type="button" class="btn ghost" data-login="${esc(j.id)}" aria-expanded="${openLogins.has(j.id)}">Login</button>` : ""}
+          <button type="button" class="btn ghost" data-ai="${esc(j.id)}"${aiBusy.has(j.id) ? " disabled" : ""}>${aiBusy.has(j.id) ? "Checking…" : ai ? "AI re-check" : "AI check"}</button>
           <button type="button" class="btn ghost" data-edit="${esc(j.id)}">Edit</button>
         </div>
       </div>
@@ -840,6 +860,24 @@ $("pinForgot").addEventListener("click", async () => {
   closePin(false); render(); toast("Saved passwords erased. Set a new PIN next time you save one.");
 });
 $("lockNow").addEventListener("click", () => { lockVault(); toast("Passwords locked"); });
+async function runAiCheck(id){
+  if (aiBusy.has(id)) return;
+  aiBusy.add(id); render();
+  try{
+    const saved = await server("aiCheck", id);
+    const k = state.jobs.findIndex(j => j.id === saved.id); if (k >= 0) state.jobs[k] = saved;
+    const word = {real:"looks real", fake:"looks fake", unsure:"isn’t sure"}[saved.aiVerdict] || "answered";
+    toast(`AI ${word}. Always confirm on the official website.`);
+  }catch(e){
+    const m = String(e && e.message || "");
+    toast(/NO_GEMINI_KEY/.test(m) ? "Add your Gemini API key in Code.gs first, then deploy a new version."
+      : /GEMINI_LIMIT/.test(m) ? "Gemini’s free limit is used up for now. Try again later."
+      : /GEMINI_BAD_KEY/.test(m) ? "Gemini didn’t accept the API key. Check GEMINI_API_KEY in Code.gs."
+      : /GEMINI_MODEL/.test(m) ? "That Gemini model isn’t available any more. Change GEMINI_MODEL in Code.gs."
+      : e && e.code === "NETWORK" ? "Couldn’t reach your script. Check your internet."
+      : "AI check failed: " + m.replace(/^GEMINI_ERROR:\s*/, "").slice(0, 120));
+  }finally{ aiBusy.delete(id); render(); }
+}
 async function revealPw(id, action){
   const j = state.jobs.find(x => x.id === id); if (!j || !j.pwEnc) return;
   if (action === "show" && revealed.has(id)){ revealed.delete(id); render(); return; }
@@ -967,6 +1005,7 @@ $("jobForm").addEventListener("submit", async e => {
     id: draft.id, title, org: $("f_org").value.trim(),
     sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
     verified: $("f_verified").value, source: $("f_source").value,
+    aiVerdict: prev?.aiVerdict || "", aiReason: prev?.aiReason || "", aiSource: prev?.aiSource || "", aiCheckedAt: prev?.aiCheckedAt || "",
     startDate: $("f_start").value, lastDate: $("f_last").value, examDate: $("f_exam").value,
     fee: $("f_fee").value.trim(), link, notes: $("f_notes").value.trim(), loginUrl,
     docs: draft.docs.map(({pending, ...d}) => d), folderId: draft.folderId, createdAt: prev?.createdAt || Date.now(),
@@ -1009,6 +1048,7 @@ document.addEventListener("click", e => {
   const cp = t.closest("[data-copy]");
   if (cp){ const j = state.jobs.find(x => x.id === cp.getAttribute("data-copy")); const f = cp.getAttribute("data-field");
     if (j && j[f]) copyText(j[f]).then(ok => toast(ok ? "Copied" : "Couldn’t copy. Select the text and copy it manually.")); return; }
+  const aiB = t.closest("[data-ai]"); if (aiB){ runAiCheck(aiB.getAttribute("data-ai")); return; }
   const sh = t.closest("[data-pwshow]"); if (sh){ revealPw(sh.getAttribute("data-pwshow"), "show"); return; }
   const pc = t.closest("[data-pwcopy]"); if (pc){ revealPw(pc.getAttribute("data-pwcopy"), "copy"); return; }
 });
