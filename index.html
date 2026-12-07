@@ -280,7 +280,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
       </div>
     </div>
 
-    <div class="tool">
+    <div class="tool" id="deviceCard">
       <h3>This device</h3>
       <p>This device is connected to your Google Sheet. Disconnect it if it’s a shared or borrowed computer.</p>
       <button class="btn danger" id="disconnectBtn" type="button">Disconnect this device</button>
@@ -373,9 +373,9 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 <div class="overlay pin-overlay" id="connOverlay">
   <div class="dialog pin-dialog" role="dialog" aria-modal="true" aria-labelledby="connTitle">
     <h2 id="connTitle">Connect to your Google Sheet</h2>
-    <p>Paste the web app link and access key from your Apps Script. You only need to do this once on each device.</p>
+    <p id="connText">Type the access key you set in Code.gs. You only need to do this once on each device.</p>
     <form id="connForm" novalidate>
-      <div class="field"><label for="connUrl">Web app link</label><input id="connUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div>
+      <div class="field" id="connUrlWrap"><label for="connUrl">Web app link</label><input id="connUrl" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></div>
       <div class="field" style="margin-top:10px"><label for="connKey">Access key</label><input id="connKey" type="password" autocomplete="off"></div>
       <div class="err" id="connErr" role="alert"></div>
       <div class="dialog-foot"><span></span><div class="right"><button type="submit" class="btn primary" id="connOk">Connect</button></div></div>
@@ -414,10 +414,30 @@ const safeUrl = u => /^https:\/\//i.test(u || "") ? u : "";
 const folderUrl = id => id ? "https://drive.google.com/drive/folders/" + encodeURIComponent(id) : "";
 function newId(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
+/* ================= YOUR SETTINGS =================
+   SCRIPT_URL: paste your Web app URL (ends in /exec). Then you only type the key on each device.
+   ACCESS_KEY: optional. If you fill it in, every device connects automatically, BUT anyone who
+   opens your GitHub page can read this key and get into your tracker. Leaving it empty is safer.
+   ================================================== */
+const SCRIPT_URL = "";
+const ACCESS_KEY = "";
+
 /* Connection to your Apps Script API. Only the link and key are kept on this device; all job data stays in your Sheet. */
 const CONN_KEY = "jobtracker.connection.v1";
-function loadConn(){ try{ const c = JSON.parse(localStorage.getItem(CONN_KEY) || "null"); return c && c.url && c.key ? c : null; }catch(e){ return null; } }
-function saveConn(c){ try{ c ? localStorage.setItem(CONN_KEY, JSON.stringify(c)) : localStorage.removeItem(CONN_KEY); }catch(e){} }
+const FIXED_URL = SCRIPT_URL.trim().replace(/\/+$/, "");
+const FIXED_KEY = ACCESS_KEY.trim();
+const URL_OK = u => /^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[\w-]+\/exec$/.test(u);
+const BUILT_IN = !!(FIXED_URL && FIXED_KEY && URL_OK(FIXED_URL));
+function loadConn(){
+  if (BUILT_IN) return {url: FIXED_URL, key: FIXED_KEY};
+  try{
+    const c = JSON.parse(localStorage.getItem(CONN_KEY) || "null");
+    if (!c || !c.key) return null;
+    const url = FIXED_URL && URL_OK(FIXED_URL) ? FIXED_URL : c.url;   // the link in the page always wins
+    return url ? {url, key: c.key} : null;
+  }catch(e){ return null; }
+}
+function saveConn(c){ if (BUILT_IN) return; try{ c ? localStorage.setItem(CONN_KEY, JSON.stringify(c)) : localStorage.removeItem(CONN_KEY); }catch(e){} }
 let conn = loadConn();
 function apiError(code, msg){ const e = new Error(msg || code); e.code = code; return e; }
 async function server(fn, ...args){
@@ -437,8 +457,10 @@ async function server(fn, ...args){
 }
 function explain(e){
   switch(e && e.code){
-    case "BAD_KEY": return "That access key doesn’t match. Run showAccessKey in Apps Script and copy it again.";
-    case "NO_KEY_SET": return "The script has no access key yet. In Apps Script, run createAccessKey first.";
+    case "BAD_KEY": return BUILT_IN
+      ? "The ACCESS_KEY in index.html doesn’t match MY_ACCESS_KEY in Code.gs. Make them exactly the same."
+      : "That access key doesn’t match the one in Code.gs. Check for typos, capitals and spaces.";
+    case "NO_KEY_SET": return "The script has no access key yet. Type one in MY_ACCESS_KEY in Code.gs and deploy a new version.";
     case "NETWORK": return "Couldn’t reach the script. Check your internet, that the link ends in /exec, and that the deployment’s access is set to “Anyone”.";
     case "BAD_RESPONSE": return "That link didn’t answer like the tracker script. Copy the Web app URL from Deploy › Manage deployments.";
     default: return "The script reported a problem: " + ((e && e.message) || "unknown error");
@@ -447,15 +469,26 @@ function explain(e){
 
 let connResolve = null;
 function openConnect(message){
-  $("connUrl").value = conn ? conn.url : "";
+  const fixedOk = FIXED_URL && URL_OK(FIXED_URL);
+  $("connUrlWrap").hidden = !!fixedOk;
+  $("connTitle").textContent = fixedOk ? "Enter your access key" : "Connect to your Google Sheet";
+  $("connText").textContent = BUILT_IN ? "The page couldn’t connect with the settings built into index.html."
+    : fixedOk ? "Type the access key you set in Code.gs. You only need to do this once on each device."
+    : "Paste your Web app link and type the access key you set in Code.gs. You only need to do this once on each device.";
+  if (BUILT_IN){
+    // Key is built into the page: nothing to type, just show what's wrong
+    $("connKey").closest(".field").hidden = true; $("connOk").hidden = true;
+  }
+  if (FIXED_URL && !fixedOk) message = "SCRIPT_URL in index.html doesn’t look right. It should start with https://script.google.com/ and end with /exec.";
+  $("connUrl").value = fixedOk ? FIXED_URL : (conn ? conn.url : "");
   $("connKey").value = "";
   $("connErr").textContent = message || "";
   $("connOverlay").classList.add("open");
-  setTimeout(() => (conn ? $("connKey") : $("connUrl")).focus(), 30);
+  setTimeout(() => (conn || fixedOk ? $("connKey") : $("connUrl")).focus(), 30);
 }
 $("connForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const url = $("connUrl").value.trim().replace(/\/+$/, "");
+  const url = (FIXED_URL && URL_OK(FIXED_URL)) ? FIXED_URL : $("connUrl").value.trim().replace(/\/+$/, "");
   const key = $("connKey").value.trim();
   if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[\w-]+\/exec$/.test(url)){
     $("connErr").textContent = "Paste the Web app URL. It starts with https://script.google.com/ and ends with /exec."; $("connUrl").focus(); return;
@@ -935,6 +968,7 @@ document.addEventListener("click", e => {
 });
 $("addBtn").addEventListener("click", () => openDialog(null));
 let discArmed = false;
+if (BUILT_IN) $("deviceCard").hidden = true;
 $("disconnectBtn").addEventListener("click", () => {
   if (!discArmed){ discArmed = true; $("disconnectBtn").textContent = "Tap again to disconnect"; return; }
   discArmed = false; $("disconnectBtn").textContent = "Disconnect this device";
