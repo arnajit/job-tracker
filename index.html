@@ -212,6 +212,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .tool .links{display:flex;gap:8px;flex-wrap:wrap}
 .tool .links a{text-decoration:none}
 .switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.org .kind{font-size:.85rem;color:var(--muted);margin-left:6px;white-space:nowrap}
+.org .kind-only{margin-left:0}
+.notes.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.more-btn{background:none;border:0;padding:2px 0;color:var(--primary);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
+.update-note{margin-top:8px;padding:8px 12px;border-radius:10px;background:var(--amber-bg);color:var(--amber);font-size:.85rem;max-width:620px}
+.update-note[hidden]{display:none}
 .chip-btn{cursor:pointer;font:inherit;font-size:.78rem;font-weight:600;line-height:inherit;padding:1px 8px}
 .chip-btn .caret{font-size:.7rem;margin-left:2px}
 .chip-btn:hover{filter:brightness(1.1)}
@@ -251,6 +257,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
       <h1>Job deadlines</h1>
       <p class="today" id="today"></p>
       <div class="sync" id="sync">Loading from your Google Sheet…</div>
+      <div class="update-note" id="apiNote" hidden>Your Apps Script is running older code, so newer features (like the 📍 exam-centre check) won’t appear. Paste the latest Code.gs, then use Deploy › Manage deployments › pencil › <b>New version</b>.</div>
       <div class="lockbar" id="lockBar">🔓 Passwords unlocked <button type="button" class="btn ghost" id="lockNow">Lock now</button></div>
     </div>
     <div class="top-actions">
@@ -645,6 +652,7 @@ function saveCache(){
 function scheduleCache(){ clearTimeout(cacheTimer); cacheTimer = setTimeout(saveCache, 300); }
 function timeText(ts){ const d = new Date(ts); return d.toLocaleString("en-IN", {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"}); }
 
+const NEEDS_API = 3;   // the Code.gs version this page expects
 function applyData(d, fromCache){
     state.jobs = d.jobs || [];
     state.windowDays = (d.settings && d.settings.windowDays) || 7;
@@ -654,6 +662,7 @@ function applyData(d, fromCache){
     state.loaded = true;
     $("addBtn").disabled = false;
     if (fromCache){ cacheTime = d.savedAt || 0; renderTools(); render(); return; }
+    $("apiNote").hidden = (Number(d.apiVersion) || 0) >= NEEDS_API;
     state.lastLoad = Date.now(); cacheTime = Date.now();
     syncIdle(); renderTools(); render(); saveCache();
     // Remember this page's address so the morning email can link back to it
@@ -804,7 +813,7 @@ function gcalLink(j){
   return "https://calendar.google.com/calendar/render?" + new URLSearchParams({action:"TEMPLATE", text, dates:`${ymd(d)}/${ymd(end)}`, details}).toString();
 }
 
-const openLogins = new Set(), openDocs = new Set(), openAi = new Set();
+const openLogins = new Set(), openDocs = new Set(), openAi = new Set(), openNotes = new Set();
 const aiBusy = new Set();
 const revealed = new Map();
 function hasLogin(j){ return !!(j.loginUrl || j.pwEnc || CRED_FIELDS.some(([k]) => j[k])); }
@@ -882,7 +891,7 @@ function render(){
     const ai = j.aiVerdict || "";
     const verChip = (ver === "verified" ? `<span class="chip ok">✓ Verified by you</span>`
       : ver === "fake" ? `<span class="chip bad">✕ Fake (you)</span>`
-      : ai ? "" : `<span class="chip warn">Not verified</span>`)
+      : `<span class="chip warn">Not verified by you</span>`)
       + (ai ? `<button type="button" class="chip chip-btn ai-${ai}" data-aitoggle="${esc(j.id)}" aria-expanded="${openAi.has(j.id)}" title="Show or hide the AI result">${ai === "real" ? "AI: looks real" : ai === "fake" ? "AI: likely fake" : "AI: unsure"} <span class="caret" aria-hidden="true">${openAi.has(j.id) ? "▴" : "▾"}</span></button>` : "");
     const aiSrc = safeUrl(j.aiSource);
     const aiNote = ai && openAi.has(j.id) ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}${j.aiNear ? ` <span class="ai-centre">Exam centre in Kolkata, Durgapur or Asansol: <b>${{yes:"Yes", no:"No", unsure:"Unsure"}[j.aiNear]}</b>${j.aiNearWhere ? " – " + esc(j.aiNearWhere) : ""}</span>` : ""}</p>` : "";
@@ -890,10 +899,10 @@ function render(){
       ${leafHTML(j)}
       <div>
         <h3>${esc(j.title)}</h3>
-        ${j.org ? `<p class="org">${esc(j.org)}</p>` : `<div style="height:6px"></div>`}
-        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}${verChip}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}${nearChip(j)}</div>
+        <p class="org">${j.org ? `${esc(j.org)} <span class="kind">${j.sector === "private" ? "Private" : "Government"}${j.category && j.category !== "Other" ? ", " + esc(j.category) : ""}</span>` : `<span class="kind kind-only">${j.sector === "private" ? "Private" : "Government"}${j.category && j.category !== "Other" ? ", " + esc(j.category) : ""}</span>`}</p>
+        <div class="chips">${verChip}${nearChip(j)}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}</div>
         <div class="dates">${dates}</div>
-        ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
+        ${j.notes ? `<p class="notes${openNotes.has(j.id) ? "" : " clamp"}">${esc(j.notes)}</p>${j.notes.length > 140 ? `<button type="button" class="more-btn" data-notes="${esc(j.id)}">${openNotes.has(j.id) ? "Less ▴" : "More ▾"}</button>` : ""}` : ""}
         ${aiNote}
         ${addedText(j.createdAt) ? `<p class="added">${esc(addedText(j.createdAt))}</p>` : ""}
       </div>
@@ -1066,7 +1075,8 @@ function openDialog(id){
   $("delBtn").hidden = !j; $("delBtn").textContent = "Delete"; delArmed = false;
   renderDraftDocs();
   $("overlay").classList.add("open");
-  setTimeout(() => $("f_title").focus(), 30);
+  // put the cursor in Post name, unless you've already tapped into another field
+  setTimeout(() => { if (!$("overlay").contains(document.activeElement)) $("f_title").focus(); }, 30);
 }
 function closeDialog(saved){
   if (saved !== true && (draft.newFiles.length || (draft.isNew && draft.folderId))){
@@ -1286,6 +1296,7 @@ document.addEventListener("click", e => {
   const t = e.target;
   const ed = t.closest("[data-edit]"); if (ed){ if (state.loaded) openDialog(ed.getAttribute("data-edit")); return; }
   if (t.closest("[data-add]")){ openDialog(null); return; }
+  const nt = t.closest("[data-notes]"); if (nt){ const id = nt.getAttribute("data-notes"); openNotes.has(id) ? openNotes.delete(id) : openNotes.add(id); render(); return; }
   const at = t.closest("[data-aitoggle]"); if (at){ const id = at.getAttribute("data-aitoggle"); openAi.has(id) ? openAi.delete(id) : openAi.add(id); render(); return; }
   const dc = t.closest("[data-docs]"); if (dc){ const id = dc.getAttribute("data-docs"); openDocs.has(id) ? openDocs.delete(id) : openDocs.add(id); render(); return; }
   const lg = t.closest("[data-login]"); if (lg){ const id = lg.getAttribute("data-login"); openLogins.has(id) ? openLogins.delete(id) : openLogins.add(id); render(); return; }
