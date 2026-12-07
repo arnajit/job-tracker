@@ -212,6 +212,11 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .tool .links{display:flex;gap:8px;flex-wrap:wrap}
 .tool .links a{text-decoration:none}
 .switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chip.ok{background:var(--green-bg);color:var(--green)}
+.chip.warn{background:var(--amber-bg);color:var(--amber)}
+.chip.bad{background:var(--red-bg);color:var(--red)}
+.job.is-fake{opacity:.6}
+.job.is-fake h3{text-decoration:line-through}
 .added{margin:6px 0 0;font-size:.78rem;color:var(--muted)}
 .loading-full{padding:40px 0;text-align:center;color:var(--muted)}
 </style>
@@ -244,6 +249,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
         <button type="button" data-sector="govt" aria-pressed="false">Government</button>
         <button type="button" data-sector="private" aria-pressed="false">Private</button>
       </div>
+      <select id="verSel" aria-label="Verification">
+        <option value="all">Any check</option>
+        <option value="verified">Verified only</option>
+        <option value="unchecked">Not checked yet</option>
+        <option value="fake">Marked fake</option>
+      </select>
       <select id="viewSel" aria-label="Which jobs to show">
         <option value="upcoming">Upcoming</option>
         <option value="past">Past and finished</option>
@@ -305,6 +316,20 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
             <option>Teaching</option><option>Private company</option><option>Other</option>
           </select></div>
         <div class="field"><label for="f_status">Status</label><select id="f_status"></select></div>
+        <div class="field"><label for="f_verified">Is it real?</label>
+          <select id="f_verified">
+            <option value="unchecked">Not checked yet</option>
+            <option value="verified">Verified on official site</option>
+            <option value="fake">Fake or scam</option>
+          </select>
+          <span class="hint">Verified means you found the same notice on the organisation’s own website</span></div>
+        <div class="field"><label for="f_source">Found on</label>
+          <select id="f_source">
+            <option value="">Not sure</option>
+            <option>Instagram</option><option>Telegram</option><option>WhatsApp</option><option>YouTube</option><option>Facebook</option>
+            <option>Official website</option><option>Employment News / newspaper</option><option>Job site (Naukri, LinkedIn…)</option>
+            <option>Friend or family</option><option>Other</option>
+          </select></div>
         <div class="field"><label for="f_start">Apply from</label><input id="f_start" type="date"></div>
         <div class="field"><label for="f_last">Last date to apply</label><input id="f_last" type="date"></div>
         <div class="field"><label for="f_exam">Exam date</label><input id="f_exam" type="date"><span class="hint">Leave empty if not announced yet</span></div>
@@ -405,7 +430,7 @@ const ACTIVE = new Set(["interested","applied","admit"]);
 const CRED_FIELDS = [["username","Username or email"],["regNo","Registration no."],["appNo","Application no."],["rollNo","Roll no."],["payRef","Payment reference"]];
 const MAX_FILE = 15 * 1024 * 1024;
 
-const state = { jobs:[], sector:"all", view:"upcoming", q:"", windowDays:7, loaded:false, editingId:null,
+const state = { jobs:[], sector:"all", verified:"all", view:"upcoming", q:"", windowDays:7, loaded:false, editingId:null,
   sheetUrl:"", rootFolderUrl:"", dailyEmail:false, email:"", lastLoad:0 };
 let pendingSaves = 0;
 
@@ -545,7 +570,7 @@ function daysText(days, label){
   if (days === 1) return last ? "1 day left to apply" : "Exam tomorrow";
   return last ? `${days} days left to apply` : `Exam in ${days} days`;
 }
-function isUpcoming(j){ if (!ACTIVE.has(j.status)) return false; const ev = nextEvent(j); return !ev || daysUntil(ev.date) >= 0; }
+function isUpcoming(j){ if (j.verified === "fake" || !ACTIVE.has(j.status)) return false; const ev = nextEvent(j); return !ev || daysUntil(ev.date) >= 0; }
 
 /* ---------- load and save ---------- */
 function applyData(d){
@@ -601,9 +626,13 @@ async function removeJob(id){
 function filtered(){
   const q = state.q.trim().toLowerCase();
   let list = state.jobs.filter(j => state.sector === "all" || j.sector === state.sector);
-  if (state.view === "upcoming") list = list.filter(isUpcoming);
-  else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
-  if (q) list = list.filter(j => [j.title, j.org, j.category, j.notes].join(" ").toLowerCase().includes(q));
+  if (state.verified !== "all") list = list.filter(j => (j.verified || "unchecked") === state.verified);
+  // "Marked fake" shows every fake post, whatever the date view says
+  if (state.verified !== "fake"){
+    if (state.view === "upcoming") list = list.filter(isUpcoming);
+    else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
+  }
+  if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.notes].join(" ").toLowerCase().includes(q));
   const key = j => { const e = nextEvent(j); const d = e ? daysUntil(e.date) : null; return d === null ? 1e9 : d < 0 ? 1e8 - d : d; };
   return list.sort((a,b) => key(a) - key(b) || (a.title||"").localeCompare(b.title||""));
 }
@@ -660,7 +689,7 @@ function render(){
   if (!state.loaded){ row.innerHTML = `<div class="soon-empty">Loading…</div>`; ul.innerHTML = ""; return; }
 
   const soon = state.jobs.map(j => ({j, ev:nextEvent(j)}))
-    .filter(x => x.ev && ACTIVE.has(x.j.status)).map(x => ({...x, days:daysUntil(x.ev.date)}))
+    .filter(x => x.ev && ACTIVE.has(x.j.status) && x.j.verified !== "fake").map(x => ({...x, days:daysUntil(x.ev.date)}))
     .filter(x => x.days !== null && x.days >= 0 && x.days <= state.windowDays).sort((a,b) => a.days - b.days);
   if (!soon.length){
     row.innerHTML = `<div class="soon-empty">${state.jobs.length ? "No last dates or exams in this window. You’re clear for now." : "Add a job below and its deadline will show up here when it gets close."}</div>`;
@@ -694,18 +723,20 @@ function render(){
       j.lastDate ? `<span>Last date <b>${esc(fmt(j.lastDate))}</b></span>` : "",
       j.examDate ? `<span>Exam <b>${esc(fmt(j.examDate))}</b></span>` : "",
       j.fee ? `<span>Fee <b>${esc(j.fee)}</b></span>` : ""].join("");
-    return `<li class="job">
+    const ver = j.verified || "unchecked";
+    const verChip = ver === "verified" ? `<span class="chip ok">✓ Verified</span>` : ver === "fake" ? `<span class="chip bad">✕ Fake</span>` : `<span class="chip warn">Not verified</span>`;
+    return `<li class="job${ver === "fake" ? " is-fake" : ""}">
       ${leafHTML(j)}
       <div>
         <h3>${esc(j.title)}</h3>
         ${j.org ? `<p class="org">${esc(j.org)}</p>` : `<div style="height:6px"></div>`}
-        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}</div>
+        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}${verChip}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}</div>
         <div class="dates">${dates}</div>
         ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
         ${addedText(j.createdAt) ? `<p class="added">${esc(addedText(j.createdAt))}</p>` : ""}
       </div>
       <div class="side">
-        <span class="left ${missed ? "grey" : u}">${esc(missed ? "Missed the last date" : leftTxt)}</span>
+        <span class="left ${ver === "fake" ? "red" : missed ? "grey" : u}">${esc(ver === "fake" ? "Marked as fake" : missed ? "Missed the last date" : leftTxt)}</span>
         <select data-status="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${opts}</select>
         <div class="actions">
           ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Notice</a>` : ""}
@@ -835,6 +866,9 @@ function openDialog(id){
   $("f_category").value = j?.category || "SSC";
   if ($("f_category").value !== (j?.category || "SSC")) $("f_category").value = "Other";
   $("f_status").value = j?.status || "interested";
+  $("f_verified").value = j?.verified || "unchecked";
+  $("f_source").value = j?.source || "";
+  if ($("f_source").value !== (j?.source || "")) $("f_source").value = "Other";
   $("f_start").value = j?.startDate || ""; $("f_last").value = j?.lastDate || ""; $("f_exam").value = j?.examDate || "";
   $("f_fee").value = j?.fee || ""; $("f_link").value = j?.link || ""; $("f_notes").value = j?.notes || "";
   $("f_loginUrl").value = j?.loginUrl || "";
@@ -932,6 +966,7 @@ $("jobForm").addEventListener("submit", async e => {
   const job = {
     id: draft.id, title, org: $("f_org").value.trim(),
     sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
+    verified: $("f_verified").value, source: $("f_source").value,
     startDate: $("f_start").value, lastDate: $("f_last").value, examDate: $("f_exam").value,
     fee: $("f_fee").value.trim(), link, notes: $("f_notes").value.trim(), loginUrl,
     docs: draft.docs.map(({pending, ...d}) => d), folderId: draft.folderId, createdAt: prev?.createdAt || Date.now(),
@@ -1001,6 +1036,7 @@ document.querySelectorAll("[data-sector]").forEach(b => b.addEventListener("clic
   render();
 }));
 $("viewSel").addEventListener("change", e => { state.view = e.target.value; render(); });
+$("verSel").addEventListener("change", e => { state.verified = e.target.value; render(); });
 $("search").addEventListener("input", e => { state.q = e.target.value; render(); });
 $("windowSel").addEventListener("change", e => {
   state.windowDays = +e.target.value; render();
