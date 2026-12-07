@@ -212,6 +212,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .tool .links{display:flex;gap:8px;flex-wrap:wrap}
 .tool .links a{text-decoration:none}
 .switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.added{margin:6px 0 0;font-size:.78rem;color:var(--muted)}
 .loading-full{padding:40px 0;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -521,6 +522,15 @@ function daysUntil(s){ const d = parseISO(s); return d ? Math.round((d - todayMi
 function fmt(s){ const d = parseISO(s); return d ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : ""; }
 function toISO(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 
+/* "Added today", "Added yesterday", or "Added 3 Dec 2026" */
+function addedText(ts){
+  const n = Number(ts); if (!n) return "";
+  const d = new Date(n); if (isNaN(d)) return "";
+  const days = Math.round((todayMid() - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (days === 0) return "Added today";
+  if (days === 1) return "Added yesterday";
+  return `Added ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
 function nextEvent(j){
   if (j.status === "interested" && j.lastDate) return {date:j.lastDate, label:"Last date"};
   if ((j.status === "applied" || j.status === "admit") && j.examDate) return {date:j.examDate, label:"Exam"};
@@ -692,6 +702,7 @@ function render(){
         <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}</div>
         <div class="dates">${dates}</div>
         ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
+        ${addedText(j.createdAt) ? `<p class="added">${esc(addedText(j.createdAt))}</p>` : ""}
       </div>
       <div class="side">
         <span class="left ${missed ? "grey" : u}">${esc(missed ? "Missed the last date" : leftTxt)}</span>
