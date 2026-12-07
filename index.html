@@ -226,7 +226,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .auto-ai{display:flex;align-items:center;gap:8px;margin-top:16px;font-weight:600;font-size:.92rem;cursor:pointer}
 .auto-ai input{width:18px;height:18px;accent-color:var(--primary)}
 .ai-note{margin:6px 0 0;font-size:.85rem;color:var(--muted);word-break:break-word}
+.ai-centre{display:block;margin-top:2px}
+.ai-centre{display:block;margin-top:2px}
 .ai-note b{color:var(--ink);font-weight:600}
+.chip.near-yes{background:var(--green-bg);color:var(--green)}
+.chip.near-no{background:var(--grey-bg);color:var(--grey)}
+.chip.near-unsure{background:transparent;border:1px dashed var(--muted);color:var(--muted)}
 .chip.ok{background:var(--green-bg);color:var(--green)}
 .chip.warn{background:var(--amber-bg);color:var(--amber)}
 .chip.bad{background:var(--red-bg);color:var(--red)}
@@ -272,6 +277,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
         <option value="ai-fake">AI: likely fake</option>
         <option value="ai-unsure">AI: unsure</option>
         <option value="none">Not checked by anyone</option>
+        <option value="near-yes">AI: centre in my cities</option>
       </select>
       <select id="sortSel" aria-label="Sort jobs">
         <option value="deadline">Sort: deadline</option>
@@ -746,13 +752,14 @@ function filtered(){
   const vf = state.verified;
   if (vf === "verified" || vf === "fake") list = list.filter(j => (j.verified || "unchecked") === vf);
   else if (vf.startsWith("ai-")) list = list.filter(j => j.aiVerdict === vf.slice(3));
+  else if (vf === "near-yes") list = list.filter(j => j.aiNear === "yes");
   else if (vf === "none") list = list.filter(j => (j.verified || "unchecked") === "unchecked" && !j.aiVerdict);
   // "Marked fake" shows every fake post, whatever the date view says
   if (state.verified !== "fake"){
     if (state.view === "upcoming") list = list.filter(isUpcoming);
     else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
   }
-  if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.notes].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.aiNearWhere, j.notes].join(" ").toLowerCase().includes(q));
   if (state.sort === "newest" || state.sort === "oldest"){
     const t = j => Number(j.createdAt) || 0;
     const dir = state.sort === "newest" ? -1 : 1;
@@ -766,6 +773,13 @@ function leafHTML(j){
   const ev = nextEvent(j); const d = ev ? parseISO(ev.date) : null;
   if (!d) return `<div class="leaf none u-grey" aria-hidden="true"><div class="m">&nbsp;</div><div class="d">—</div></div>`;
   return `<div class="leaf u-${urgency(daysUntil(ev.date))}" aria-hidden="true"><div class="m">${MONTHS[d.getMonth()]}</div><div class="d">${d.getDate()}</div></div>`;
+}
+function nearChip(j){
+  if (!j.aiVerdict || !j.aiNear) return "";
+  const where = j.aiNearWhere ? ` title="${esc(j.aiNearWhere)}"` : "";
+  if (j.aiNear === "yes") return `<span class="chip near-yes"${where}>📍 AI: centre in my cities</span>`;
+  if (j.aiNear === "no") return `<span class="chip near-no"${where}>📍 AI: centre elsewhere</span>`;
+  return `<span class="chip near-unsure"${where}>📍 AI: centre unsure</span>`;
 }
 function postLabel(u){
   const host = (/^https:\/\/([^\/?#]+)/i.exec(u || "") || [])[1] || "";
@@ -868,13 +882,13 @@ function render(){
       : ai ? "" : `<span class="chip warn">Not verified</span>`)
       + (ai === "real" ? `<span class="chip ai-real">AI: looks real</span>` : ai === "fake" ? `<span class="chip ai-fake">AI: likely fake</span>` : ai === "unsure" ? `<span class="chip ai-unsure">AI: unsure</span>` : "");
     const aiSrc = safeUrl(j.aiSource);
-    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}</p>` : "";
+    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}${j.aiNear ? ` <span class="ai-centre">Exam centre in Kolkata, Durgapur or Asansol: <b>${{yes:"Yes", no:"No", unsure:"Unsure"}[j.aiNear]}</b>${j.aiNearWhere ? " – " + esc(j.aiNearWhere) : ""}</span>` : ""}</p>` : "";
     return `<li class="job${ver === "fake" ? " is-fake" : ""}">
       ${leafHTML(j)}
       <div>
         <h3>${esc(j.title)}</h3>
         ${j.org ? `<p class="org">${esc(j.org)}</p>` : `<div style="height:6px"></div>`}
-        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}${verChip}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}</div>
+        <div class="chips"><span class="chip ${j.sector === "private" ? "private" : "govt"}">${j.sector === "private" ? "Private" : "Government"}</span>${j.category ? `<span class="chip">${esc(j.category)}</span>` : ""}${verChip}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}${nearChip(j)}</div>
         <div class="dates">${dates}</div>
         ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ""}
         ${aiNote}
@@ -1226,6 +1240,7 @@ $("jobForm").addEventListener("submit", async e => {
     sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
     verified: $("f_verified").value, source: $("f_source").value, postUrl,
     aiVerdict: prev?.aiVerdict || "", aiReason: prev?.aiReason || "", aiSource: prev?.aiSource || "", aiCheckedAt: prev?.aiCheckedAt || "",
+    aiNear: prev?.aiNear || "", aiNearWhere: prev?.aiNearWhere || "",
     startDate: $("f_start").value, lastDate: $("f_last").value, examDate: $("f_exam").value,
     fee: $("f_fee").value.trim(), link, notes: $("f_notes").value.trim(), loginUrl,
     docs: draft.docs.map(({pending, ...d}) => d), folderId: draft.folderId, createdAt: prev?.createdAt || Date.now(),
