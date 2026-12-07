@@ -50,6 +50,7 @@
   color-scheme:dark;
 }
 *,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.5}
 .wrap{max-width:960px;margin:0 auto;padding:28px 20px 64px}
@@ -218,6 +219,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .more-btn{background:none;border:0;padding:2px 0;color:var(--primary);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
 .update-note{margin-top:8px;padding:8px 12px;border-radius:10px;background:var(--amber-bg);color:var(--amber);font-size:.85rem;max-width:620px}
 .update-note[hidden]{display:none}
+.reason-picks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.pick{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px;font:inherit;font-size:.85rem;cursor:pointer}
+.pick:hover{border-color:var(--muted)}
+.drop-note{margin:6px 0 0;font-size:.88rem;color:var(--muted)}
+.drop-note b{color:var(--ink);font-weight:600}
+.drop-note .linkbtn{margin-left:6px;font-size:.82rem}
 .chip-btn{cursor:pointer;font:inherit;font-size:.78rem;font-weight:600;line-height:inherit;padding:1px 8px}
 .chip-btn .caret{font-size:.7rem;margin-left:2px}
 .chip-btn:hover{filter:brightness(1.1)}
@@ -298,6 +305,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
         <option value="upcoming">Upcoming</option>
         <option value="past">Past and finished</option>
         <option value="all">Everything</option>
+        <option value="dropped">Not applying</option>
       </select>
       <input id="search" type="search" placeholder="Search by post or organisation" aria-label="Search">
     </div>
@@ -361,6 +369,8 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
             <option>Teaching</option><option>Private company</option><option>Other</option>
           </select></div>
         <div class="field"><label for="f_status">Status</label><select id="f_status"></select></div>
+        <div class="field" id="dropWrap" hidden><label for="f_dropReason">Reason for not applying</label>
+          <input id="f_dropReason" list="reasonList" maxlength="200" placeholder="e.g. Age limit is 27, I’m 29"></div>
         <div class="field"><label for="f_verified">Is it real?</label>
           <select id="f_verified">
             <option value="unchecked">Not checked yet</option>
@@ -453,6 +463,22 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
       <div class="field" style="margin-top:10px"><label for="connKey">Access key</label><input id="connKey" type="password" autocomplete="off"></div>
       <div class="err" id="connErr" role="alert"></div>
       <div class="dialog-foot"><span></span><div class="right"><button type="submit" class="btn primary" id="connOk">Connect</button></div></div>
+    </form>
+  </div>
+</div>
+
+<datalist id="reasonList"></datalist>
+<div class="overlay pin-overlay" id="reasonOverlay">
+  <div class="dialog pin-dialog" role="dialog" aria-modal="true" aria-labelledby="reasonTitle">
+    <h2 id="reasonTitle">Why aren’t you applying?</h2>
+    <p id="reasonJob"></p>
+    <div class="reason-picks" id="reasonPicks"></div>
+    <form id="reasonForm" novalidate>
+      <div class="field"><label for="reasonIn">Reason</label><input id="reasonIn" maxlength="200" placeholder="Pick one above or type your own"></div>
+      <div class="dialog-foot"><span></span><div class="right">
+        <button type="button" class="btn" id="reasonSkip">Skip</button>
+        <button type="submit" class="btn primary">Save reason</button>
+      </div></div>
     </form>
   </div>
 </div>
@@ -652,7 +678,7 @@ function saveCache(){
 function scheduleCache(){ clearTimeout(cacheTimer); cacheTimer = setTimeout(saveCache, 300); }
 function timeText(ts){ const d = new Date(ts); return d.toLocaleString("en-IN", {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"}); }
 
-const NEEDS_API = 3;   // the Code.gs version this page expects
+const NEEDS_API = 4;   // the Code.gs version this page expects
 function applyData(d, fromCache){
     state.jobs = d.jobs || [];
     state.windowDays = (d.settings && d.settings.windowDays) || 7;
@@ -770,8 +796,9 @@ function filtered(){
   if (state.verified !== "fake"){
     if (state.view === "upcoming") list = list.filter(isUpcoming);
     else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
+    else if (state.view === "dropped") list = list.filter(j => j.status === "dropped");
   }
-  if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.aiNearWhere, j.notes].join(" ").toLowerCase().includes(q));
+  if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.aiNearWhere, j.dropReason, j.notes].join(" ").toLowerCase().includes(q));
   if (state.sort === "newest" || state.sort === "oldest"){
     const t = j => Number(j.createdAt) || 0;
     const dir = state.sort === "newest" ? -1 : 1;
@@ -903,6 +930,7 @@ function render(){
         <div class="chips">${verChip}${nearChip(j)}${j.source ? `<span class="chip">From ${esc(j.source)}</span>` : ""}</div>
         <div class="dates">${dates}</div>
         ${j.notes ? `<p class="notes${openNotes.has(j.id) ? "" : " clamp"}">${esc(j.notes)}</p>${j.notes.length > 140 ? `<button type="button" class="more-btn" data-notes="${esc(j.id)}">${openNotes.has(j.id) ? "Less ▴" : "More ▾"}</button>` : ""}` : ""}
+        ${j.status === "dropped" ? `<p class="drop-note"><b>Not applying:</b> ${j.dropReason ? esc(j.dropReason) : "no reason added"}<button type="button" class="linkbtn" data-reason="${esc(j.id)}">${j.dropReason ? "Change" : "Add reason"}</button></p>` : ""}
         ${aiNote}
         ${addedText(j.createdAt) ? `<p class="added">${esc(addedText(j.createdAt))}</p>` : ""}
       </div>
@@ -1040,6 +1068,40 @@ async function revealPw(id, action){
   else toast((await copyText(pw)) ? "Password copied" : "Couldn’t copy. Tap Show and type it in instead.");
 }
 
+/* ---------- Reason for not applying ---------- */
+const REASONS = ["Not eligible", "Age limit", "Exam centre too far", "Fee too high", "Looks fake", "Not interested"];
+$("reasonList").innerHTML = REASONS.map(r => `<option value="${esc(r)}">`).join("");
+$("reasonPicks").innerHTML = REASONS.map(r => `<button type="button" class="pick" data-pick="${esc(r)}">${esc(r)}</button>`).join("");
+let reasonJobId = null;
+function openReason(id){
+  const j = state.jobs.find(x => x.id === id); if (!j) return;
+  reasonJobId = id;
+  $("reasonJob").textContent = j.title;
+  $("reasonIn").value = j.dropReason || "";
+  $("reasonOverlay").classList.add("open");
+  setTimeout(() => $("reasonIn").focus(), 30);
+}
+function closeReason(){ $("reasonOverlay").classList.remove("open"); reasonJobId = null; }
+$("reasonPicks").addEventListener("click", e => {
+  const b = e.target.closest("[data-pick]"); if (!b) return;
+  $("reasonIn").value = b.getAttribute("data-pick"); $("reasonIn").focus();
+});
+$("reasonForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const j = state.jobs.find(x => x.id === reasonJobId);
+  const reason = $("reasonIn").value.trim().slice(0, 200);
+  closeReason();
+  if (!j) return;
+  if (reason === (j.dropReason || "")) return;
+  persistJob({...j, dropReason: reason});
+  toast(reason ? "Reason saved" : "Reason removed");
+});
+$("reasonSkip").addEventListener("click", closeReason);
+$("reasonOverlay").addEventListener("click", e => { if (e.target === $("reasonOverlay")) closeReason(); });
+// Show the reason box in the Edit form only when the status is "Not applying"
+function syncDropField(){ $("dropWrap").hidden = $("f_status").value !== "dropped"; }
+$("f_status").addEventListener("change", () => { syncDropField(); if (!$("dropWrap").hidden) $("f_dropReason").focus(); });
+
 /* ---------- job dialog ---------- */
 $("f_status").innerHTML = STATUSES.map(([k,l]) => `<option value="${k}">${esc(l)}</option>`).join("");
 let delArmed = false, pwRemoveArmed = false;
@@ -1055,6 +1117,8 @@ function openDialog(id){
   $("f_category").value = j?.category || "SSC";
   if ($("f_category").value !== (j?.category || "SSC")) $("f_category").value = "Other";
   $("f_status").value = j?.status || "interested";
+  $("f_dropReason").value = j?.dropReason || "";
+  syncDropField();
   $("f_verified").value = j?.verified || "unchecked";
   $("f_source").value = j?.source || "";
   $("f_postUrl").value = j?.postUrl || "";
@@ -1249,6 +1313,7 @@ $("jobForm").addEventListener("submit", async e => {
   const job = {
     id: draft.id, title, org: $("f_org").value.trim(),
     sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
+    dropReason: $("f_dropReason").value.trim().slice(0, 200),
     verified: $("f_verified").value, source: $("f_source").value, postUrl,
     aiVerdict: prev?.aiVerdict || "", aiReason: prev?.aiReason || "", aiSource: prev?.aiSource || "", aiCheckedAt: prev?.aiCheckedAt || "",
     aiNear: prev?.aiNear || "", aiNearWhere: prev?.aiNearWhere || "",
@@ -1287,7 +1352,8 @@ $("delBtn").addEventListener("click", () => {
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if ($("pinOverlay").classList.contains("open")) closePin(false);
+  if ($("reasonOverlay").classList.contains("open")) closeReason();
+  else if ($("pinOverlay").classList.contains("open")) closePin(false);
   else if ($("overlay").classList.contains("open")) closeDialog();
 });
 
@@ -1296,6 +1362,7 @@ document.addEventListener("click", e => {
   const t = e.target;
   const ed = t.closest("[data-edit]"); if (ed){ if (state.loaded) openDialog(ed.getAttribute("data-edit")); return; }
   if (t.closest("[data-add]")){ openDialog(null); return; }
+  const rs = t.closest("[data-reason]"); if (rs){ openReason(rs.getAttribute("data-reason")); return; }
   const nt = t.closest("[data-notes]"); if (nt){ const id = nt.getAttribute("data-notes"); openNotes.has(id) ? openNotes.delete(id) : openNotes.add(id); render(); return; }
   const at = t.closest("[data-aitoggle]"); if (at){ const id = at.getAttribute("data-aitoggle"); openAi.has(id) ? openAi.delete(id) : openAi.add(id); render(); return; }
   const dc = t.closest("[data-docs]"); if (dc){ const id = dc.getAttribute("data-docs"); openDocs.has(id) ? openDocs.delete(id) : openDocs.add(id); render(); return; }
@@ -1325,6 +1392,7 @@ $("jobList").addEventListener("change", e => {
   const j = state.jobs.find(x => x.id === sel.getAttribute("data-status")); if (!j) return;
   persistJob({...j, status: sel.value});
   toast(`Marked as “${STATUS_LABEL[sel.value]}”`);
+  if (sel.value === "dropped") openReason(j.id);
 });
 document.querySelectorAll("[data-sector]").forEach(b => b.addEventListener("click", () => {
   state.sector = b.getAttribute("data-sector");
