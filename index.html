@@ -265,6 +265,11 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
         <option value="ai-unsure">AI: unsure</option>
         <option value="none">Not checked by anyone</option>
       </select>
+      <select id="sortSel" aria-label="Sort jobs">
+        <option value="deadline">Sort: deadline</option>
+        <option value="newest">Sort: newest added</option>
+        <option value="oldest">Sort: oldest added</option>
+      </select>
       <select id="viewSel" aria-label="Which jobs to show">
         <option value="upcoming">Upcoming</option>
         <option value="past">Past and finished</option>
@@ -443,7 +448,7 @@ const ACTIVE = new Set(["interested","applied","admit"]);
 const CRED_FIELDS = [["username","Username or email"],["regNo","Registration no."],["appNo","Application no."],["rollNo","Roll no."],["payRef","Payment reference"]];
 const MAX_FILE = 15 * 1024 * 1024;
 
-const state = { jobs:[], sector:"all", verified:"all", view:"upcoming", q:"", windowDays:7, loaded:false, editingId:null,
+const state = { jobs:[], sector:"all", verified:"all", view:"upcoming", sort:"deadline", q:"", windowDays:7, loaded:false, editingId:null,
   sheetUrl:"", rootFolderUrl:"", dailyEmail:false, email:"", lastLoad:0 };
 let pendingSaves = 0;
 
@@ -550,7 +555,11 @@ $("connForm").addEventListener("submit", async e => {
 let toastT = null;
 function toast(msg){ const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200); }
 function setSync(text, isErr){ const el = $("sync"); el.textContent = text; el.classList.toggle("err", !!isErr); }
-function syncIdle(){ if (!pendingSaves) setSync(state.email ? `Saved to your Google Sheet (${state.email})` : "Saved to your Google Sheet"); }
+function syncIdle(){
+  if (pendingSaves) return;
+  if (typeof outbox !== "undefined" && outbox.length){ setSync(`${outbox.length} change${outbox.length === 1 ? "" : "s"} saved on this device, waiting to upload…`); return; }
+  setSync(state.email ? `Saved to your Google Sheet (${state.email})` : "Saved to your Google Sheet");
+}
 
 /* ---------- dates ---------- */
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -585,35 +594,109 @@ function daysText(days, label){
 }
 function isUpcoming(j){ if (j.verified === "fake" || !ACTIVE.has(j.status)) return false; const ev = nextEvent(j); return !ev || daysUntil(ev.date) >= 0; }
 
-/* ---------- load and save ---------- */
-function applyData(d){
+/* ---------- load and save ----------
+   Your Google Sheet is still the main storage. This device keeps a copy so the page opens instantly,
+   and changes made while offline wait in an "outbox" and upload when you're back online. */
+const CACHE_KEY = "jobtracker.cache.v1", OUTBOX_KEY = "jobtracker.outbox.v1";
+function lsJSON(k, fallback){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; }catch(e){ return fallback; } }
+function lsPut(k, v){ try{ v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+let outbox = lsJSON(OUTBOX_KEY, []); if (!Array.isArray(outbox)) outbox = [];
+let cacheTime = 0, cacheTimer = null, flushing = false;
+
+function saveOutbox(){ lsPut(OUTBOX_KEY, outbox.length ? outbox : null); }
+function queueOp(op){ outbox = outbox.filter(o => o.id !== op.id); outbox.push(op); saveOutbox(); }
+function applyOutbox(jobs){
+  let list = jobs.slice();
+  outbox.forEach(op => {
+    list = list.filter(j => j.id !== op.id);
+    if (op.kind === "save") list.push(op.job);
+  });
+  return list;
+}
+function saveCache(){
+  if (!state.loaded || !conn) return;
+  cacheTime = cacheTime || Date.now();
+  lsPut(CACHE_KEY, { jobs: state.jobs, settings: { windowDays: state.windowDays, vault: vaultMeta },
+    sheetUrl: state.sheetUrl, rootFolderUrl: state.rootFolderUrl, dailyEmail: state.dailyEmail, email: state.email, savedAt: cacheTime });
+}
+function scheduleCache(){ clearTimeout(cacheTimer); cacheTimer = setTimeout(saveCache, 300); }
+function timeText(ts){ const d = new Date(ts); return d.toLocaleString("en-IN", {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"}); }
+
+function applyData(d, fromCache){
     state.jobs = d.jobs || [];
-    state.windowDays = d.settings.windowDays || 7;
-    vaultMeta = d.settings.vault || null;
+    state.windowDays = (d.settings && d.settings.windowDays) || 7;
+    vaultMeta = (d.settings && d.settings.vault) || null;
     state.sheetUrl = d.sheetUrl || ""; state.rootFolderUrl = d.rootFolderUrl || "";
     state.dailyEmail = !!d.dailyEmail; state.email = d.email || "";
-    state.loaded = true; state.lastLoad = Date.now();
+    state.loaded = true;
     $("addBtn").disabled = false;
-    syncIdle(); renderTools(); render();
+    if (fromCache){ cacheTime = d.savedAt || 0; renderTools(); render(); return; }
+    state.lastLoad = Date.now(); cacheTime = Date.now();
+    syncIdle(); renderTools(); render(); saveCache();
     // Remember this page's address so the morning email can link back to it
     const here = location.protocol === "https:" ? location.origin + location.pathname : "";
     if (here && d.settings.appUrl !== here) server("saveSettings", {appUrl: here}).catch(() => {});
 }
+
+/* Uploads changes made offline, oldest first. Returns false if still offline. */
+async function flushOutbox(){
+  if (flushing || !outbox.length || !conn) return !outbox.length;
+  flushing = true;
+  try{
+    while (outbox.length){
+      const op = outbox[0];
+      try{
+        if (op.kind === "save"){
+          const saved = await server("saveJob", op.job);
+          const k = state.jobs.findIndex(j => j.id === saved.id);
+          if (k >= 0 && !outbox.some(o => o !== op && o.id === saved.id)) state.jobs[k] = saved;
+        } else {
+          await server("deleteJob", op.id);
+        }
+      }catch(e){
+        if (e.code === "NETWORK" || e.code === "BAD_KEY" || e.code === "NO_KEY_SET") return false;
+        toast("One offline change couldn’t be saved and was skipped.");   // don't let one bad change block the rest
+      }
+      outbox = outbox.filter(o => o !== op); saveOutbox();
+    }
+    return true;
+  } finally { flushing = false; syncIdle(); render(); }
+}
+
 async function load(quiet){
   if (!conn){ setSync("Not connected yet."); render(); openConnect(); return; }
-  if (!quiet) setSync("Loading from your Google Sheet…");
+  if (!state.loaded){
+    const c = lsJSON(CACHE_KEY, null);
+    if (c && Array.isArray(c.jobs)){ c.jobs = applyOutbox(c.jobs); applyData(c, true); }
+  }
+  if (!quiet) setSync(state.loaded ? "Showing the copy on this device. Updating from your Sheet…" : "Loading from your Google Sheet…");
+  const flushed = await flushOutbox();
   try{
-    applyData(await server("getData"));
+    const d = await server("getData");
+    d.jobs = applyOutbox(d.jobs || []);
+    applyData(d, false);
   }catch(e){
     if (e.code === "BAD_KEY" || e.code === "NO_KEY_SET"){ setSync("Not connected.", true); openConnect(explain(e)); }
+    else if (e.code === "NETWORK" && state.loaded) setSync(offlineText());
     else setSync(e.code === "NETWORK" ? "Couldn’t reach your Google Sheet. Check your internet and tap Refresh." : explain(e), true);
     if (!state.loaded) render();
   }
 }
+function offlineText(){
+  const waiting = outbox.length ? ` ${outbox.length} change${outbox.length === 1 ? "" : "s"} will upload when you’re back online.` : "";
+  return `Offline. Showing the copy saved on this device${cacheTime ? " at " + timeText(cacheTime) : ""}.${waiting}`;
+}
+
 async function persistJob(job, quiet){
   const i = state.jobs.findIndex(j => j.id === job.id);
   if (i >= 0) state.jobs[i] = job; else state.jobs.push(job);
   render();
+  // Older offline changes go first, so this one waits its turn
+  if (outbox.length){
+    queueOp({kind:"save", id:job.id, job}); syncIdle();
+    const ok = await flushOutbox();
+    return ok ? true : "queued";
+  }
   pendingSaves++; setSync("Saving to your Google Sheet…");
   try{
     const saved = await server("saveJob", job);
@@ -623,6 +706,7 @@ async function persistJob(job, quiet){
     return true;
   }catch(e){
     pendingSaves--;
+    if (e.code === "NETWORK"){ queueOp({kind:"save", id:job.id, job}); setSync(offlineText()); render(); return "queued"; }
     setSync("Last change wasn’t saved. Tap Refresh and try again.", true);
     if (!quiet) toast("Couldn’t save to your Google Sheet. Check your connection.");
     return false;
@@ -630,10 +714,16 @@ async function persistJob(job, quiet){
 }
 async function removeJob(id){
   state.jobs = state.jobs.filter(j => j.id !== id); render();
+  if (outbox.length){ queueOp({kind:"delete", id}); syncIdle(); flushOutbox(); return; }
   pendingSaves++; setSync("Saving to your Google Sheet…");
   try{ await server("deleteJob", id); pendingSaves--; syncIdle(); }
-  catch(e){ pendingSaves--; setSync("Delete wasn’t saved. Tap Refresh and try again.", true); }
+  catch(e){
+    pendingSaves--;
+    if (e.code === "NETWORK"){ queueOp({kind:"delete", id}); setSync(offlineText()); return; }
+    setSync("Delete wasn’t saved. Tap Refresh and try again.", true);
+  }
 }
+window.addEventListener("online", () => { if (conn) flushOutbox().then(ok => { if (ok) load(true); }); });
 
 /* ---------- rendering ---------- */
 function filtered(){
@@ -649,6 +739,12 @@ function filtered(){
     else if (state.view === "past") list = list.filter(j => !isUpcoming(j));
   }
   if (q) list = list.filter(j => [j.title, j.org, j.category, j.source, j.notes].join(" ").toLowerCase().includes(q));
+  if (state.sort === "newest" || state.sort === "oldest"){
+    const t = j => Number(j.createdAt) || 0;
+    const dir = state.sort === "newest" ? -1 : 1;
+    // jobs without an "added on" date go last either way
+    return list.sort((a,b) => (!t(a) - !t(b)) || dir * (t(a) - t(b)) || (a.title||"").localeCompare(b.title||""));
+  }
   const key = j => { const e = nextEvent(j); const d = e ? daysUntil(e.date) : null; return d === null ? 1e9 : d < 0 ? 1e8 - d : d; };
   return list.sort((a,b) => key(a) - key(b) || (a.title||"").localeCompare(b.title||""));
 }
@@ -710,6 +806,7 @@ function docsPanelHTML(j){
 }
 
 function render(){
+  scheduleCache();
   $("today").textContent = new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   const row = $("soonRow"), ul = $("jobList");
   $("soonTitle").textContent = `Coming up in the next ${state.windowDays} days`;
@@ -890,7 +987,7 @@ async function runAiCheck(id){
       : /GEMINI_LIMIT/.test(m) ? "Gemini’s free limit is used up for now. Try again later."
       : /GEMINI_BAD_KEY/.test(m) ? "Gemini didn’t accept the API key. Check GEMINI_API_KEY in Code.gs."
       : /GEMINI_MODEL/.test(m) ? "That Gemini model isn’t available any more. Change GEMINI_MODEL in Code.gs."
-      : e && e.code === "NETWORK" ? "Couldn’t reach your script. Check your internet."
+      : e && e.code === "NETWORK" ? "You’re offline. The AI check needs internet."
       : "AI check failed: " + m.replace(/^GEMINI_ERROR:\s*/, "").slice(0, 120));
   }finally{ aiBusy.delete(id); render(); }
 }
@@ -1045,7 +1142,9 @@ $("jobForm").addEventListener("submit", async e => {
   closeDialog(true);
   toast(prev ? "Saving changes…" : "Saving job…");
   const ok = await persistJob(job);
-  if (ok){
+  if (ok === "queued"){
+    toast("Saved on this device. It’ll upload to your Sheet when you’re online.");
+  } else if (ok){
     toast(prev ? "Job updated" : "Job added");
     if (removed.length) server("trashFiles", removed, "").catch(() => {});
     if (autoAi) runAiCheck(job.id);
@@ -1081,9 +1180,10 @@ $("addBtn").addEventListener("click", () => openDialog(null));
 let discArmed = false;
 if (BUILT_IN) $("deviceCard").hidden = true;
 $("disconnectBtn").addEventListener("click", () => {
-  if (!discArmed){ discArmed = true; $("disconnectBtn").textContent = "Tap again to disconnect"; return; }
+  if (!discArmed){ discArmed = true; $("disconnectBtn").textContent = outbox.length ? `${outbox.length} change(s) not uploaded yet. Tap again to disconnect anyway` : "Tap again to disconnect"; return; }
   discArmed = false; $("disconnectBtn").textContent = "Disconnect this device";
   saveConn(null); conn = null;
+  outbox = []; saveOutbox(); lsPut(CACHE_KEY, null); clearTimeout(cacheTimer);
   vaultKey = null; revealed.clear();
   state.jobs = []; state.loaded = false; $("addBtn").disabled = true;
   render(); setSync("Disconnected. Your data is still safe in your Google Sheet."); openConnect();
@@ -1101,6 +1201,9 @@ document.querySelectorAll("[data-sector]").forEach(b => b.addEventListener("clic
   render();
 }));
 $("viewSel").addEventListener("change", e => { state.view = e.target.value; render(); });
+try{ const s = localStorage.getItem("jobtracker.sort.v1"); if (["deadline","newest","oldest"].includes(s)) state.sort = s; }catch(e){}
+$("sortSel").value = state.sort;
+$("sortSel").addEventListener("change", e => { state.sort = e.target.value; try{ localStorage.setItem("jobtracker.sort.v1", state.sort); }catch(err){} render(); });
 $("verSel").addEventListener("change", e => { state.verified = e.target.value; render(); });
 $("search").addEventListener("input", e => { state.q = e.target.value; render(); });
 $("windowSel").addEventListener("change", e => {
