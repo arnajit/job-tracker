@@ -215,6 +215,14 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .chip.ai-real{background:transparent;border:1px solid var(--green);color:var(--green)}
 .chip.ai-fake{background:transparent;border:1px solid var(--red);color:var(--red)}
 .chip.ai-unsure{background:transparent;border:1px solid var(--muted);color:var(--muted)}
+.shot-box{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;padding:12px;border:1px dashed var(--line);border-radius:12px;background:var(--bg)}
+.shot-box .btn{align-self:flex-start}
+.shot-box .btn.busy{opacity:.6;pointer-events:none}
+.shot-keep{display:flex;align-items:center;gap:8px;font-size:.88rem;cursor:pointer}
+.shot-keep input{width:16px;height:16px;accent-color:var(--primary)}
+.shot-status{font-size:.88rem;font-weight:600;color:var(--primary)}
+.shot-status:empty{display:none}
+.ai-filled{outline:2px solid var(--green);outline-offset:1px;transition:outline-color .3s}
 .auto-ai{display:flex;align-items:center;gap:8px;margin-top:16px;font-weight:600;font-size:.92rem;cursor:pointer}
 .auto-ai input{width:18px;height:18px;accent-color:var(--primary)}
 .ai-note{margin:6px 0 0;font-size:.85rem;color:var(--muted);word-break:break-word}
@@ -320,6 +328,12 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
     <h2 id="dlgTitle">Add a job</h2>
     <form id="jobForm" novalidate>
       <div class="grid">
+        <div class="shot-box full">
+          <label class="btn file-label" id="shotBtn">📷 Fill from screenshot<input type="file" id="shotFile" accept="image/*" multiple></label>
+          <span class="hint">Pick 1–3 screenshots of the reel or caption. Only empty fields are filled.</span>
+          <label class="shot-keep"><input type="checkbox" id="shotKeep" checked> Also save the screenshots to this job’s Documents</label>
+          <span class="shot-status" id="shotStatus" role="status"></span>
+        </div>
         <div class="field full"><label for="f_title">Post name</label><input id="f_title" required placeholder="e.g. SSC CGL 2026, Clerk, Junior Engineer"></div>
         <div class="field"><label for="f_org">Organisation</label><input id="f_org" placeholder="e.g. SSC, WBPSC, Tata Steel"></div>
         <div class="field"><label for="f_sector">Type</label>
@@ -854,7 +868,7 @@ function render(){
       : ai ? "" : `<span class="chip warn">Not verified</span>`)
       + (ai === "real" ? `<span class="chip ai-real">AI: looks real</span>` : ai === "fake" ? `<span class="chip ai-fake">AI: likely fake</span>` : ai === "unsure" ? `<span class="chip ai-unsure">AI: unsure</span>` : "");
     const aiSrc = safeUrl(j.aiSource);
-    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Source</a>` : ""}</p>` : "";
+    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}</p>` : "";
     return `<li class="job${ver === "fake" ? " is-fake" : ""}">
       ${leafHTML(j)}
       <div>
@@ -1033,6 +1047,7 @@ function openDialog(id){
   $("pwRemove").hidden = !j?.pwEnc; $("pwRemove").textContent = "Remove saved password"; pwRemoveArmed = false;
   $("linkName").value = ""; $("linkUrl").value = "";
   $("formErr").textContent = "";
+  $("shotStatus").textContent = "";
   $("delBtn").hidden = !j; $("delBtn").textContent = "Delete"; delArmed = false;
   renderDraftDocs();
   $("overlay").classList.add("open");
@@ -1054,28 +1069,116 @@ function renderDraftDocs(){
 function readB64(file){
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
 }
-$("docFile").addEventListener("change", async e => {
-  const files = Array.from(e.target.files || []); e.target.value = "";
-  const title = $("f_title").value.trim() || "Untitled job", org = $("f_org").value.trim();
-  for (const f of files){
-    if (f.size > MAX_FILE){ toast(`${f.name} is over 15 MB. Upload it in the Drive app and add the link instead.`); continue; }
-    const tmp = {id:newId("up_"), kind:"file", name:f.name, size:f.size, type:f.type, pending:true};
-    draft.docs.push(tmp); draft.uploading++; renderDraftDocs();
-    const myDraft = draft;
+/* Uploads one file to this job's Drive folder and lists it under Documents */
+let uploadChain = Promise.resolve();
+function addDraftUpload(name, type, size, dataOrFile){
+  const tmp = {id:newId("up_"), kind:"file", name, size, type, pending:true};
+  const myDraft = draft;
+  myDraft.docs.push(tmp); myDraft.uploading++; renderDraftDocs();
+  // one at a time, so the first upload creates the job's folder and the rest reuse it
+  uploadChain = uploadChain.then(async () => {
     try{
-      const data = await readB64(f);
-      const r = await server("uploadFile", {folderId: myDraft.folderId, title, org, name: f.name, mimeType: f.type, data});
+      const data = typeof dataOrFile === "string" ? dataOrFile : await readB64(dataOrFile);
+      const title = $("f_title").value.trim() || "Untitled job", org = $("f_org").value.trim();
+      const r = await server("uploadFile", {folderId: myDraft.folderId, title, org, name, mimeType: type, data});
       myDraft.folderId = r.folderId;
       Object.assign(tmp, r.file); delete tmp.pending;
       myDraft.newFiles.push(r.file.id);
     }catch(err){
       myDraft.docs = myDraft.docs.filter(d => d !== tmp);
-      toast(`Couldn’t upload ${f.name}. Check your connection and try again.`);
+      toast(`Couldn’t upload ${name}. Check your connection and try again.`);
     }
     myDraft.uploading--;
     if (myDraft === draft) renderDraftDocs();
+  });
+  return uploadChain;
+}
+$("docFile").addEventListener("change", async e => {
+  const files = Array.from(e.target.files || []); e.target.value = "";
+  for (const f of files){
+    if (f.size > MAX_FILE){ toast(`${f.name} is over 15 MB. Upload it in the Drive app and add the link instead.`); continue; }
+    addDraftUpload(f.name, f.type, f.size, f);
   }
 });
+/* ---------- Fill from screenshot ---------- */
+// Shrinks each image before sending, so a screenshot costs a few hundred tokens instead of thousands
+function shrinkImage(file, maxSide, quality){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      const dataUrl = c.toDataURL("image/jpeg", quality);
+      res({ mimeType: "image/jpeg", data: dataUrl.split(",")[1] || "", size: Math.round((dataUrl.length - 23) * 0.75) });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("not an image")); };
+    img.src = url;
+  });
+}
+function setIfEmpty(id, value){
+  const el = $(id); if (!value || !el) return false;
+  if (el.value && el.value.trim()) return false;
+  el.value = value;
+  if (el.value !== value) return false;          // e.g. a select without that option
+  el.classList.add("ai-filled"); setTimeout(() => el.classList.remove("ai-filled"), 4000);
+  return true;
+}
+const SOURCE_NAMES = {instagram:"Instagram", telegram:"Telegram", whatsapp:"WhatsApp", youtube:"YouTube", facebook:"Facebook"};
+$("shotFile").addEventListener("change", async e => {
+  const files = Array.from(e.target.files || []).filter(f => /^image\//.test(f.type)).slice(0, 3);
+  e.target.value = "";
+  if (!files.length){ $("shotStatus").textContent = "Pick a screenshot image (PNG or JPG)."; return; }
+  $("shotBtn").classList.add("busy"); $("shotStatus").textContent = `Reading ${files.length} screenshot${files.length > 1 ? "s" : ""}…`;
+  const myDraft = draft;
+  try{
+    const shrunk = await Promise.all(files.map(f => shrinkImage(f, 1024, 0.72)));
+    const today = toISO(new Date());
+    const r = await server("fillFromScreenshots", shrunk.map(s => ({mimeType: s.mimeType, data: s.data})), today);
+    if (myDraft !== draft) return;               // dialog was closed or reopened meanwhile
+    let n = 0;
+    n += setIfEmpty("f_title", r.title);
+    n += setIfEmpty("f_org", r.org);
+    if (r.sector && !state.editingId && $("f_sector").value === "govt" && r.sector === "private"){ $("f_sector").value = "private"; n++; }
+    // Category starts as "SSC" on a new job, so only replace that default, never a choice made while editing
+    if (!state.editingId && $("f_category").value === "SSC"){
+      const opt = r.category && Array.from($("f_category").options).find(o => o.text.toLowerCase() === r.category.toLowerCase());
+      if (opt && opt.text !== "SSC"){ $("f_category").value = opt.text; n++; }
+      else if (!opt && $("f_sector").value === "private"){ $("f_category").value = "Private company"; }
+    }
+    n += setIfEmpty("f_start", r.startDate);
+    n += setIfEmpty("f_last", r.lastDate);
+    n += setIfEmpty("f_exam", r.examDate);
+    n += setIfEmpty("f_fee", r.fee);
+    n += setIfEmpty("f_link", r.link);
+    n += setIfEmpty("f_notes", r.notes);
+    const src = SOURCE_NAMES[String(r.source || "").toLowerCase()];
+    if (src && !$("f_source").value){ $("f_source").value = src; n++; }
+    $("shotStatus").textContent = n
+      ? `Filled ${n} field${n > 1 ? "s" : ""} from the screenshot. Check them before saving.`
+      : "Couldn’t find new details in that screenshot. Fields you already typed are never changed.";
+    if ($("shotKeep").checked){
+      shrunk.forEach((s, i) => addDraftUpload(`Screenshot ${toISO(new Date())}${files.length > 1 ? " (" + (i + 1) + ")" : ""}.jpg`, "image/jpeg", s.size, s.data));
+    }
+  }catch(err){
+    if (myDraft !== draft) return;
+    const m = String(err && err.message || "");
+    $("shotStatus").textContent =
+      /NO_SCREENSHOT_KEY/.test(m) ? "Add your screenshot Gemini key (GEMINI_SCREENSHOT_API_KEY) in Apps Script, then deploy a new version."
+      : /SCREENSHOT_BAD_KEY/.test(m) ? "Gemini didn’t accept the screenshot key. Check GEMINI_SCREENSHOT_API_KEY."
+      : /GEMINI_LIMIT/.test(m) ? "The screenshot key’s free limit is used up for now. Try again later."
+      : /GEMINI_MODEL/.test(m) ? "No Gemini model available. Run listGeminiModels in Apps Script."
+      : err && err.code === "NETWORK" ? "You’re offline. Reading screenshots needs internet."
+      : "Couldn’t read the screenshot: " + m.replace(/^GEMINI_ERROR:\s*/, "").slice(0, 120);
+  }finally{
+    $("shotBtn").classList.remove("busy");
+  }
+});
+
+
 $("linkAdd").addEventListener("click", () => {
   const url = $("linkUrl").value.trim();
   if (!/^https:\/\//i.test(url)){ $("formErr").textContent = "The document link should start with https://"; $("linkUrl").focus(); return; }
