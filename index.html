@@ -212,6 +212,9 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .tool .links{display:flex;gap:8px;flex-wrap:wrap}
 .tool .links a{text-decoration:none}
 .switch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chip-btn{cursor:pointer;font:inherit;font-size:.78rem;font-weight:600;line-height:inherit;padding:1px 8px}
+.chip-btn .caret{font-size:.7rem;margin-left:2px}
+.chip-btn:hover{filter:brightness(1.1)}
 .chip.ai-real{background:transparent;border:1px solid var(--green);color:var(--green)}
 .chip.ai-fake{background:transparent;border:1px solid var(--red);color:var(--red)}
 .chip.ai-unsure{background:transparent;border:1px solid var(--muted);color:var(--muted)}
@@ -801,7 +804,7 @@ function gcalLink(j){
   return "https://calendar.google.com/calendar/render?" + new URLSearchParams({action:"TEMPLATE", text, dates:`${ymd(d)}/${ymd(end)}`, details}).toString();
 }
 
-const openLogins = new Set(), openDocs = new Set();
+const openLogins = new Set(), openDocs = new Set(), openAi = new Set();
 const aiBusy = new Set();
 const revealed = new Map();
 function hasLogin(j){ return !!(j.loginUrl || j.pwEnc || CRED_FIELDS.some(([k]) => j[k])); }
@@ -823,7 +826,7 @@ function docItemHTML(d, editing){
   const url = safeUrl(d.url);
   const meta = d.pending ? "Uploading to Drive…" : d.kind === "file" ? `${fmtSize(d.size || 0)} in Google Drive` : /digilocker/i.test(d.url) ? "DigiLocker" : /drive\.google|docs\.google/i.test(d.url) ? "Google Drive" : "Link";
   const btns = d.pending ? "" : editing
-    ? `<button type="button" class="btn ghost danger" data-docdel="${esc(d.id)}">Remove</button>`
+    ? `${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open</a>` : ""}<button type="button" class="btn ghost danger" data-docdel="${esc(d.id)}">Remove</button>`
     : (url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open</a>` : "");
   return `<li class="doc${d.pending ? " pending" : ""}"><span class="ic" aria-hidden="true">${docIcon(d)}</span><span class="nm">${esc(d.name)}<span class="meta">${esc(meta)}</span></span><span class="b">${btns}</span></li>`;
 }
@@ -868,7 +871,7 @@ function render(){
     const ev = nextEvent(j); const days = ev ? daysUntil(ev.date) : null; const u = urgency(days);
     const missed = j.status === "interested" && days !== null && days < 0;
     const leftTxt = ev ? daysText(days, ev.label) : (j.status === "applied" || j.status === "admit") ? "Exam date not out yet" : STATUS_LABEL[j.status] || "";
-    const link = safeUrl(j.link), cal = gcalLink(j), nDocs = (j.docs || []).length;
+    const link = safeUrl(j.link);
     const opts = STATUSES.map(([k,l]) => `<option value="${k}"${k===j.status?" selected":""}>${esc(l)}</option>`).join("");
     const dates = [
       j.startDate ? `<span>Apply from <b>${esc(fmt(j.startDate))}</b></span>` : "",
@@ -880,9 +883,9 @@ function render(){
     const verChip = (ver === "verified" ? `<span class="chip ok">✓ Verified by you</span>`
       : ver === "fake" ? `<span class="chip bad">✕ Fake (you)</span>`
       : ai ? "" : `<span class="chip warn">Not verified</span>`)
-      + (ai === "real" ? `<span class="chip ai-real">AI: looks real</span>` : ai === "fake" ? `<span class="chip ai-fake">AI: likely fake</span>` : ai === "unsure" ? `<span class="chip ai-unsure">AI: unsure</span>` : "");
+      + (ai ? `<button type="button" class="chip chip-btn ai-${ai}" data-aitoggle="${esc(j.id)}" aria-expanded="${openAi.has(j.id)}" title="Show or hide the AI result">${ai === "real" ? "AI: looks real" : ai === "fake" ? "AI: likely fake" : "AI: unsure"} <span class="caret" aria-hidden="true">${openAi.has(j.id) ? "▴" : "▾"}</span></button>` : "");
     const aiSrc = safeUrl(j.aiSource);
-    const aiNote = ai ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}${j.aiNear ? ` <span class="ai-centre">Exam centre in Kolkata, Durgapur or Asansol: <b>${{yes:"Yes", no:"No", unsure:"Unsure"}[j.aiNear]}</b>${j.aiNearWhere ? " – " + esc(j.aiNearWhere) : ""}</span>` : ""}</p>` : "";
+    const aiNote = ai && openAi.has(j.id) ? `<p class="ai-note"><b>AI${j.aiCheckedAt ? ", " + esc(fmt(j.aiCheckedAt).replace(/ \d{4}$/, "")) : ""}:</b> ${esc(j.aiReason || "")}${aiSrc ? ` <a href="${esc(aiSrc)}" target="_blank" rel="noopener noreferrer">Official link</a>` : ""}${j.aiNear ? ` <span class="ai-centre">Exam centre in Kolkata, Durgapur or Asansol: <b>${{yes:"Yes", no:"No", unsure:"Unsure"}[j.aiNear]}</b>${j.aiNearWhere ? " – " + esc(j.aiNearWhere) : ""}</span>` : ""}</p>` : "";
     return `<li class="job${ver === "fake" ? " is-fake" : ""}">
       ${leafHTML(j)}
       <div>
@@ -900,15 +903,12 @@ function render(){
         <div class="actions">
           ${safeUrl(j.postUrl) ? `<a href="${esc(safeUrl(j.postUrl))}" target="_blank" rel="noopener noreferrer" title="Open the post where you found this">${esc(postLabel(j.postUrl))}</a>` : ""}
           ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Notice</a>` : ""}
-          ${cal ? `<a href="${esc(cal)}" target="_blank" rel="noopener noreferrer" title="Add this date to Google Calendar">Calendar</a>` : ""}
-          ${nDocs || j.folderId ? `<button type="button" class="btn ghost" data-docs="${esc(j.id)}" aria-expanded="${openDocs.has(j.id)}">Docs${nDocs ? ` (${nDocs})` : ""}</button>` : ""}
           ${hasLogin(j) ? `<button type="button" class="btn ghost" data-login="${esc(j.id)}" aria-expanded="${openLogins.has(j.id)}">Login</button>` : ""}
           <button type="button" class="btn ghost" data-ai="${esc(j.id)}"${aiBusy.has(j.id) ? " disabled" : ""}>${aiBusy.has(j.id) ? "Checking…" : ai ? "AI re-check" : "AI check"}</button>
           <button type="button" class="btn ghost" data-edit="${esc(j.id)}">Edit</button>
         </div>
       </div>
       ${hasLogin(j) && openLogins.has(j.id) ? loginPanelHTML(j) : ""}
-      ${openDocs.has(j.id) ? docsPanelHTML(j) : ""}
     </li>`;
   }).join("");
 }
@@ -1007,6 +1007,7 @@ async function runAiCheck(id){
   try{
     const saved = await server("aiCheck", id);
     const k = state.jobs.findIndex(j => j.id === saved.id); if (k >= 0) state.jobs[k] = saved;
+    openAi.add(saved.id);   // show the fresh result; tap the tag to collapse it
     const word = {real:"looks real", fake:"looks fake", unsure:"isn’t sure"}[saved.aiVerdict] || "answered";
     toast(`AI ${word}. Always confirm on the official website.`);
   }catch(e){
@@ -1285,6 +1286,7 @@ document.addEventListener("click", e => {
   const t = e.target;
   const ed = t.closest("[data-edit]"); if (ed){ if (state.loaded) openDialog(ed.getAttribute("data-edit")); return; }
   if (t.closest("[data-add]")){ openDialog(null); return; }
+  const at = t.closest("[data-aitoggle]"); if (at){ const id = at.getAttribute("data-aitoggle"); openAi.has(id) ? openAi.delete(id) : openAi.add(id); render(); return; }
   const dc = t.closest("[data-docs]"); if (dc){ const id = dc.getAttribute("data-docs"); openDocs.has(id) ? openDocs.delete(id) : openDocs.add(id); render(); return; }
   const lg = t.closest("[data-login]"); if (lg){ const id = lg.getAttribute("data-login"); openLogins.has(id) ? openLogins.delete(id) : openLogins.add(id); render(); return; }
   const cp = t.closest("[data-copy]");
