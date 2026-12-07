@@ -215,6 +215,8 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
 .chip.ai-real{background:transparent;border:1px solid var(--green);color:var(--green)}
 .chip.ai-fake{background:transparent;border:1px solid var(--red);color:var(--red)}
 .chip.ai-unsure{background:transparent;border:1px solid var(--muted);color:var(--muted)}
+.auto-ai{display:flex;align-items:center;gap:8px;margin-top:16px;font-weight:600;font-size:.92rem;cursor:pointer}
+.auto-ai input{width:18px;height:18px;accent-color:var(--primary)}
 .ai-note{margin:6px 0 0;font-size:.85rem;color:var(--muted);word-break:break-word}
 .ai-note b{color:var(--ink);font-weight:600}
 .chip.ok{background:var(--green-bg);color:var(--green)}
@@ -338,6 +340,8 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
             <option>Official website</option><option>Employment News / newspaper</option><option>Job site (Naukri, LinkedIn…)</option>
             <option>Friend or family</option><option>Other</option>
           </select></div>
+        <div class="field full"><label for="f_postUrl">Post link</label><input id="f_postUrl" type="url" placeholder="https://www.instagram.com/p/…">
+          <span class="hint">Where you saw it: the Instagram, Telegram, YouTube or WhatsApp post. Tap “Share › Copy link” in the app.</span></div>
         <div class="field"><label for="f_start">Apply from</label><input id="f_start" type="date"></div>
         <div class="field"><label for="f_last">Last date to apply</label><input id="f_last" type="date"></div>
         <div class="field"><label for="f_exam">Exam date</label><input id="f_exam" type="date"><span class="hint">Leave empty if not announced yet</span></div>
@@ -373,6 +377,7 @@ h1{font-size:2.25rem;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.0
           <span class="hint">Up to 15 MB per file.</span>
         </div>
       </div>
+      <label class="auto-ai"><input type="checkbox" id="f_autoAi"> Run AI check after saving</label>
       <div class="err" id="formErr" role="alert"></div>
       <div class="dialog-foot">
         <button type="button" class="btn danger" id="delBtn" hidden>Delete</button>
@@ -652,6 +657,16 @@ function leafHTML(j){
   if (!d) return `<div class="leaf none u-grey" aria-hidden="true"><div class="m">&nbsp;</div><div class="d">—</div></div>`;
   return `<div class="leaf u-${urgency(daysUntil(ev.date))}" aria-hidden="true"><div class="m">${MONTHS[d.getMonth()]}</div><div class="d">${d.getDate()}</div></div>`;
 }
+function postLabel(u){
+  const host = (/^https:\/\/([^\/?#]+)/i.exec(u || "") || [])[1] || "";
+  if (/instagram\.com|instagr\.am/i.test(host)) return "Insta post";
+  if (/t\.me|telegram/i.test(host)) return "Telegram post";
+  if (/youtube\.com|youtu\.be/i.test(host)) return "YouTube";
+  if (/facebook\.com|fb\.watch/i.test(host)) return "Facebook post";
+  if (/whatsapp/i.test(host)) return "WhatsApp";
+  if (/x\.com|twitter\.com/i.test(host)) return "X post";
+  return "Post";
+}
 function gcalLink(j){
   const ev = nextEvent(j) || (j.lastDate ? {date:j.lastDate,label:"Last date"} : (j.examDate ? {date:j.examDate,label:"Exam"} : null));
   const d = ev && parseISO(ev.date); if (!d) return "";
@@ -758,6 +773,7 @@ function render(){
         <span class="left ${ver === "fake" ? "red" : missed ? "grey" : u}">${esc(ver === "fake" ? "Marked as fake" : missed ? "Missed the last date" : leftTxt)}</span>
         <select data-status="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${opts}</select>
         <div class="actions">
+          ${safeUrl(j.postUrl) ? `<a href="${esc(safeUrl(j.postUrl))}" target="_blank" rel="noopener noreferrer" title="Open the post where you found this">${esc(postLabel(j.postUrl))}</a>` : ""}
           ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Notice</a>` : ""}
           ${cal ? `<a href="${esc(cal)}" target="_blank" rel="noopener noreferrer" title="Add this date to Google Calendar">Calendar</a>` : ""}
           ${nDocs || j.folderId ? `<button type="button" class="btn ghost" data-docs="${esc(j.id)}" aria-expanded="${openDocs.has(j.id)}">Docs${nDocs ? ` (${nDocs})` : ""}</button>` : ""}
@@ -906,6 +922,8 @@ function openDialog(id){
   $("f_status").value = j?.status || "interested";
   $("f_verified").value = j?.verified || "unchecked";
   $("f_source").value = j?.source || "";
+  $("f_postUrl").value = j?.postUrl || "";
+  $("f_autoAi").checked = !j;   // ticked for new jobs, unticked when editing
   if ($("f_source").value !== (j?.source || "")) $("f_source").value = "Other";
   $("f_start").value = j?.startDate || ""; $("f_last").value = j?.lastDate || ""; $("f_exam").value = j?.examDate || "";
   $("f_fee").value = j?.fee || ""; $("f_link").value = j?.link || ""; $("f_notes").value = j?.notes || "";
@@ -998,13 +1016,15 @@ $("jobForm").addEventListener("submit", async e => {
   if (!title){ $("formErr").textContent = "Add the post name so you can recognise this job later."; $("f_title").focus(); return; }
   const link = $("f_link").value.trim();
   if (link && !/^https:\/\//i.test(link)){ $("formErr").textContent = "The notice link should start with https://"; $("f_link").focus(); return; }
+  const postUrl = $("f_postUrl").value.trim();
+  if (postUrl && !/^https:\/\//i.test(postUrl)){ $("formErr").textContent = "The post link should start with https://"; $("f_postUrl").focus(); return; }
   const loginUrl = $("f_loginUrl").value.trim();
   if (loginUrl && !/^https:\/\//i.test(loginUrl)){ $("formErr").textContent = "The login page link should start with https://"; $("f_loginUrl").focus(); return; }
   const prev = state.editingId ? state.jobs.find(x => x.id === state.editingId) : null;
   const job = {
     id: draft.id, title, org: $("f_org").value.trim(),
     sector: $("f_sector").value, category: $("f_category").value, status: $("f_status").value,
-    verified: $("f_verified").value, source: $("f_source").value,
+    verified: $("f_verified").value, source: $("f_source").value, postUrl,
     aiVerdict: prev?.aiVerdict || "", aiReason: prev?.aiReason || "", aiSource: prev?.aiSource || "", aiCheckedAt: prev?.aiCheckedAt || "",
     startDate: $("f_start").value, lastDate: $("f_last").value, examDate: $("f_exam").value,
     fee: $("f_fee").value.trim(), link, notes: $("f_notes").value.trim(), loginUrl,
@@ -1021,10 +1041,15 @@ $("jobForm").addEventListener("submit", async e => {
   if (!job.pwEnc) delete job.pwEnc;
   $("f_pw").value = "";
   const removed = draft.removedFiles.slice();
+  const autoAi = $("f_autoAi").checked;
   closeDialog(true);
   toast(prev ? "Saving changes…" : "Saving job…");
   const ok = await persistJob(job);
-  if (ok){ toast(prev ? "Job updated" : "Job added"); if (removed.length) server("trashFiles", removed, "").catch(() => {}); }
+  if (ok){
+    toast(prev ? "Job updated" : "Job added");
+    if (removed.length) server("trashFiles", removed, "").catch(() => {});
+    if (autoAi) runAiCheck(job.id);
+  }
 });
 $("cancelBtn").addEventListener("click", () => closeDialog());
 $("overlay").addEventListener("click", e => { if (e.target === $("overlay")) closeDialog(); });
